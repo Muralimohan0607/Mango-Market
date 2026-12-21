@@ -1,0 +1,14 @@
+{
+  "/page": "app/page.js",
+  "/marketplace/page": "app/marketplace/page.js",
+  "/compare/page": "app/compare/page.js",
+  "/ai-studio/page": "app/ai-studio/page.js",
+  "/logistics/page": "app/logistics/page.js",
+  "/messages/page": "app/messages/page.js",
+  "/exports/page": "app/exports/page.js",
+  "/auth/page": "app/auth/page.js",
+  "/dashboard/buyer/page": "app/dashboard/buyer/page.js",
+  "/dashboard/farmer/page": "app/dashboard/farmer/page.js",
+  "/dashboard/seller/page": "app/dashboard/seller/page.js",
+  "/dashboard/admin/page": "app/dashboard/admin/page.js"
+}

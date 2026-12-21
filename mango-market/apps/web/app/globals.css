@@ -1,0 +1,90 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    @apply bg-cream text-orchard-900 font-sans selection:bg-mango-200 selection:text-orchard-950;
+    font-family:
+      "Inter",
+      "Noto Sans",
+      "Noto Sans Devanagari",
+      "Noto Sans Kannada",
+      "Noto Sans Telugu",
+      "Noto Sans Tamil",
+      "Noto Sans Malayalam",
+      "Noto Sans Bengali",
+      "Noto Sans Gujarati",
+      "Noto Sans Gurmukhi",
+      "Noto Sans Oriya",
+      "Noto Sans Arabic",
+      "Noto Sans Ol Chiki",
+      "Noto Sans Meetei Mayek",
+      system-ui,
+      -apple-system,
+      sans-serif;
+  }
+
+  h1, h2, h3, h4 {
+    @apply font-display;
+  }
+}
+
+@layer components {
+  .container-app {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-orchard-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-orchard-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-mango {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-mango-400 px-5 py-2.5 text-sm font-bold text-orchard-950 shadow-mango transition hover:bg-mango-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-orchard-200 bg-white px-5 py-2.5 text-sm font-semibold text-orchard-800 transition hover:border-orchard-400 hover:bg-orchard-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-orchard-700 transition hover:bg-orchard-50 hover:text-orchard-900;
+  }
+
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-100;
+  }
+
+  .card {
+    @apply rounded-2xl border border-orchard-100/90 bg-white shadow-soft;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-orchard-200 bg-white px-3.5 py-2.5 text-sm text-orchard-900 placeholder:text-orchard-900/40 transition focus:border-orchard-500 focus:outline-none focus:ring-2 focus:ring-orchard-500/20;
+  }
+
+  .label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-orchard-800/80;
+  }
+}
+
+/* Clean custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #f5f4ec;
+}
+::-webkit-scrollbar-thumb {
+  background: #c7d9ce;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #92b8a1;
+}

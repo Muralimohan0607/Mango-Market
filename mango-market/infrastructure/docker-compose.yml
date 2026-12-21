@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: mango-market-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mango_market
+      POSTGRES_USER: mango
+      POSTGRES_PASSWORD: mango_dev_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - mango_postgres_data:/var/lib/postgresql/data
+  redis:
+    image: redis:7-alpine
+    container_name: mango-market-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - mango_redis_data:/data
+volumes:
+  mango_postgres_data:
+  mango_redis_data:
