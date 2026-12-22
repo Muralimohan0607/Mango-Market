@@ -39,9 +39,12 @@ import type {
   SellerProfile,
   StorageBooking,
   StorageFacility,
+  TreatmentCartItem,
+  TreatmentLiquidProduct,
   UserProfile,
   UserRole,
 } from "./types";
+import { TREATMENT_LIQUIDS } from "./crop-care-data";
 import { generateId } from "./utils";
 import { getApiBaseUrl, getStoredAccessToken, mangoApi } from "./api-client";
 
@@ -60,6 +63,7 @@ interface PersistedState {
   listings: MangoListing[];
   reviews: Review[];
   cart: CartItem[];
+  treatmentCart: TreatmentCartItem[];
   wishlist: string[];
   orders: Order[];
   bids: BidRequest[];
@@ -71,6 +75,7 @@ interface PersistedState {
 
 interface StoreContextValue extends PersistedState {
   marketPrices: MarketPriceRecord[];
+  treatmentLiquids: TreatmentLiquidProduct[];
   hydrated: boolean;
   backendStatus: BackendStatus;
   backendMessage: string;
@@ -90,6 +95,9 @@ interface StoreContextValue extends PersistedState {
   addToCart: (listingId: string, quantityKg?: number) => boolean;
   updateCartQty: (listingId: string, quantityKg: number) => void;
   removeFromCart: (listingId: string) => void;
+  addTreatmentToCart: (productId: string, quantity?: number) => boolean;
+  updateTreatmentCartQty: (productId: string, quantity: number) => void;
+  removeTreatmentFromCart: (productId: string) => void;
   clearCart: () => void;
   toggleWishlist: (listingId: string) => void;
 
@@ -98,9 +106,18 @@ interface StoreContextValue extends PersistedState {
     shippingAddress: string;
     paymentMethod: Order["paymentMethod"];
     promoCode?: string;
+    paymentStatus?: Order["paymentStatus"];
+    razorpayOrderId?: string;
+    razorpayPaymentId?: string;
+    paymentMode?: Order["paymentMode"];
+    paymentPlan?: Order["paymentPlan"];
+    gstin?: string;
+    bankReference?: string;
+    escrowStatus?: Order["escrowStatus"];
   }) => { ok: boolean; error?: string; orderIds?: string[] };
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string, location?: string) => void;
   cancelOrder: (orderId: string) => void;
+  recordOrderRefund: (orderId: string, refundId: string) => void;
 
   // Listings CRUD
   createListing: (
@@ -156,6 +173,7 @@ function getInitialState(): PersistedState {
     listings: INITIAL_LISTINGS,
     reviews: INITIAL_REVIEWS,
     cart: [{ listingId: "lst-alphonso-01", quantityKg: 10 }],
+    treatmentCart: [],
     wishlist: ["lst-kesar-02", "lst-himayat-08"],
     orders: INITIAL_ORDERS,
     bids: INITIAL_BIDS,
@@ -232,6 +250,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           ...parsed,
+          treatmentCart: Array.isArray(parsed.treatmentCart) ? parsed.treatmentCart : [],
           user: { ...prev.user, ...(parsed.user ?? {}) },
         }));
       }
@@ -403,8 +422,68 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
+  const addTreatmentToCart = useCallback(
+    (productId: string, quantity = 1): boolean => {
+      const product = TREATMENT_LIQUIDS.find((p) => p.id === productId);
+      if (!product) {
+        pushToast({ title: "Treatment liquid not found", variant: "error" });
+        return false;
+      }
+      const addQty = Math.max(product.minOrderUnits, Math.round(quantity));
+      let finalQty = addQty;
+      setState((prev) => {
+        const existing = prev.treatmentCart.find((c) => c.productId === productId);
+        finalQty = Math.min((existing?.quantity ?? 0) + addQty, product.availableUnits);
+        const nextTreatmentCart = existing
+          ? prev.treatmentCart.map((c) =>
+              c.productId === productId ? { ...c, quantity: finalQty } : c
+            )
+          : [...prev.treatmentCart, { productId, quantity: finalQty }];
+        return { ...prev, treatmentCart: nextTreatmentCart };
+      });
+      pushToast({
+        title: "Added treatment liquid to cart",
+        description: `${product.name} · ${finalQty} ${product.unitLabel}(s)`,
+        variant: "success",
+      });
+      return true;
+    },
+    [pushToast]
+  );
+
+  const updateTreatmentCartQty = useCallback((productId: string, quantity: number) => {
+    setState((prev) => {
+      const product = TREATMENT_LIQUIDS.find((p) => p.id === productId);
+      if (!product) return prev;
+      if (quantity <= 0) {
+        return {
+          ...prev,
+          treatmentCart: prev.treatmentCart.filter((c) => c.productId !== productId),
+        };
+      }
+      const clamped = Math.min(Math.max(quantity, product.minOrderUnits), product.availableUnits);
+      return {
+        ...prev,
+        treatmentCart: prev.treatmentCart.map((c) =>
+          c.productId === productId ? { ...c, quantity: clamped } : c
+        ),
+      };
+    });
+  }, []);
+
+  const removeTreatmentFromCart = useCallback(
+    (productId: string) => {
+      setState((prev) => ({
+        ...prev,
+        treatmentCart: prev.treatmentCart.filter((c) => c.productId !== productId),
+      }));
+      pushToast({ title: "Removed treatment liquid from cart", variant: "info" });
+    },
+    [pushToast]
+  );
+
   const clearCart = useCallback(() => {
-    setState((prev) => ({ ...prev, cart: [] }));
+    setState((prev) => ({ ...prev, cart: [], treatmentCart: [] }));
   }, []);
 
   const toggleWishlist = useCallback(
@@ -427,12 +506,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const placeOrdersFromCart = useCallback(
-    (input: { shippingAddress: string; paymentMethod: Order["paymentMethod"]; promoCode?: string }) => {
-      if (state.cart.length === 0) {
+    (input: {
+      shippingAddress: string;
+      paymentMethod: Order["paymentMethod"];
+      promoCode?: string;
+      paymentStatus?: Order["paymentStatus"];
+      razorpayOrderId?: string;
+      razorpayPaymentId?: string;
+      paymentMode?: Order["paymentMode"];
+      paymentPlan?: Order["paymentPlan"];
+      gstin?: string;
+      bankReference?: string;
+      escrowStatus?: Order["escrowStatus"];
+    }) => {
+      if (state.cart.length === 0 && state.treatmentCart.length === 0) {
         return { ok: false, error: "Your cart is empty." };
       }
 
-      // Validate stock first
+      // Validate mango stock first
       for (const item of state.cart) {
         const listing = state.listings.find((l) => l.id === item.listingId);
         if (!listing || listing.status !== "active") {
@@ -442,6 +533,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return {
             ok: false,
             error: `Only ${listing.availableQuantityKg} kg left for "${listing.title}".`,
+          };
+        }
+      }
+
+      // Validate treatment liquid stock
+      for (const item of state.treatmentCart) {
+        const product = TREATMENT_LIQUIDS.find((p) => p.id === item.productId);
+        if (!product || item.quantity > product.availableUnits) {
+          return {
+            ok: false,
+            error: "One or more treatment liquids are out of stock.",
           };
         }
       }
@@ -483,6 +585,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const now = new Date().toISOString();
         const estDate = new Date(Date.now() + 4 * 86400000).toISOString().slice(0, 10);
         const orderNumber = `MM-2026-${Math.floor(1100 + Math.random() * 8800)}-${groupIdx}`;
+        const isAdvance = input.paymentPlan === "advance_20";
+        const amountPaidNow =
+          input.paymentMethod === "Cash on Pickup (Demo)"
+            ? 0
+            : isAdvance
+            ? Math.max(1, Math.round(totalAmount * 0.2))
+            : totalAmount;
+        const balanceDue = Math.max(0, totalAmount - amountPaidNow);
+        const computedPayStatus: Order["paymentStatus"] =
+          input.paymentStatus ??
+          (input.paymentMethod === "Cash on Pickup (Demo)"
+            ? "pending"
+            : isAdvance
+            ? "partial_advance"
+            : input.razorpayPaymentId
+            ? "escrow_held"
+            : "paid_demo");
+
         createdOrders.push({
           id: generateId("ord"),
           orderNumber,
@@ -497,28 +617,143 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           totalAmount,
           status: "pending",
           paymentMethod: input.paymentMethod,
-          paymentStatus: input.paymentMethod === "Cash on Pickup (Demo)" ? "pending" : "paid_demo",
+          paymentStatus: computedPayStatus,
+          razorpayOrderId: input.razorpayOrderId,
+          razorpayPaymentId: input.razorpayPaymentId,
+          paymentMode: input.paymentMode,
+          paymentPlan: input.paymentPlan ?? "full",
+          amountPaidNow,
+          balanceDue,
+          gstin: input.gstin,
+          bankReference: input.bankReference,
+          escrowStatus: input.escrowStatus ?? (computedPayStatus === "escrow_held" ? "held" : undefined),
           shippingAddress: input.shippingAddress,
           carrierName: "To be assigned",
-          trackingNote: "Demo order created — provider-backed GPS not configured.",
+          trackingNote: input.razorpayPaymentId
+            ? `Razorpay payment verified (${input.razorpayPaymentId}). Funds held safely until delivery.`
+            : "Order created — awaiting packhouse dispatch.",
           estimatedDelivery: estDate,
           createdAt: now,
           events: [
             {
               id: generateId("ev"),
               status: "pending",
-              title: "Order placed",
+              title: input.razorpayPaymentId ? "Order placed & payment verified" : "Order placed",
               location: `${state.user.district}, ${state.user.state}`,
-              note: `Simulated payment via ${input.paymentMethod}.`,
+              note: input.razorpayPaymentId
+                ? `Paid via ${input.paymentMethod}${
+                    isAdvance ? ` (20% advance: ₹${amountPaidNow})` : ""
+                  }. Ref: ${input.razorpayPaymentId}.`
+                : `Payment method: ${input.paymentMethod}${
+                    input.bankReference ? ` · Ref: ${input.bankReference}` : ""
+                  }.`,
               timestamp: now,
             },
           ],
         });
       });
 
+      // Group treatment liquids by supplier for clean fulfilment orders
+      if (state.treatmentCart.length > 0) {
+        const trtGrouped = new Map<string, { product: TreatmentLiquidProduct; qty: number }[]>();
+        for (const item of state.treatmentCart) {
+          const product = TREATMENT_LIQUIDS.find((p) => p.id === item.productId)!;
+          const arr = trtGrouped.get(product.sellerName) ?? [];
+          arr.push({ product, qty: item.quantity });
+          trtGrouped.set(product.sellerName, arr);
+        }
+
+        trtGrouped.forEach((groupItems, sellerName) => {
+          groupIdx += 1;
+          const items = groupItems.map(({ product, qty }) => ({
+            listingId: product.id,
+            title: `${product.name} (${product.packSizeLabel})`,
+            variety: "Crop Care Liquid",
+            image: product.image,
+            grade: "Grade A" as const,
+            quantityKg: qty,
+            unitPrice: product.pricePerUnit,
+            lineTotal: product.pricePerUnit * qty,
+            unitLabel: product.unitLabel,
+          }));
+          const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
+          const shippingFee = subtotal >= 2500 ? 0 : 120;
+          const discount = promoValid ? Math.round(subtotal * 0.1) : 0;
+          const totalAmount = Math.max(0, subtotal + shippingFee - discount);
+          const now = new Date().toISOString();
+          const estDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+          const orderNumber = `MM-CC-${Math.floor(1100 + Math.random() * 8800)}-${groupIdx}`;
+          const isAdvance = input.paymentPlan === "advance_20";
+          const amountPaidNow =
+            input.paymentMethod === "Cash on Pickup (Demo)"
+              ? 0
+              : isAdvance
+              ? Math.max(1, Math.round(totalAmount * 0.2))
+              : totalAmount;
+          const balanceDue = Math.max(0, totalAmount - amountPaidNow);
+          const computedPayStatus: Order["paymentStatus"] =
+            input.paymentStatus ??
+            (input.paymentMethod === "Cash on Pickup (Demo)"
+              ? "pending"
+              : isAdvance
+              ? "partial_advance"
+              : input.razorpayPaymentId
+              ? "escrow_held"
+              : "paid_demo");
+
+          createdOrders.push({
+            id: generateId("ord"),
+            orderNumber,
+            buyerName: state.user.fullName,
+            buyerEmail: state.user.email,
+            sellerId: `agri-${sellerName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+            sellerName,
+            items,
+            subtotal,
+            shippingFee,
+            discount,
+            totalAmount,
+            status: "pending",
+            paymentMethod: input.paymentMethod,
+            paymentStatus: computedPayStatus,
+            razorpayOrderId: input.razorpayOrderId,
+            razorpayPaymentId: input.razorpayPaymentId,
+            paymentMode: input.paymentMode,
+            paymentPlan: input.paymentPlan ?? "full",
+            amountPaidNow,
+            balanceDue,
+            gstin: input.gstin,
+            bankReference: input.bankReference,
+            escrowStatus: input.escrowStatus ?? (computedPayStatus === "escrow_held" ? "held" : undefined),
+            shippingAddress: input.shippingAddress,
+            carrierName: "Agri-Parcel Courier",
+            trackingNote: "Crop care liquid order created — follow bottle label & PHI safety guidance.",
+            estimatedDelivery: estDate,
+            createdAt: now,
+            events: [
+              {
+                id: generateId("ev"),
+                status: "pending",
+                title: input.razorpayPaymentId
+                  ? "Crop care order placed & paid"
+                  : "Crop care order placed",
+                location: `${state.user.district}, ${state.user.state}`,
+                note: input.razorpayPaymentId
+                  ? `Paid via ${input.paymentMethod}. Ref: ${input.razorpayPaymentId}.`
+                  : `Payment method: ${input.paymentMethod}${
+                      input.bankReference ? ` · Ref: ${input.bankReference}` : ""
+                    }.`,
+                timestamp: now,
+              },
+            ],
+          });
+        });
+      }
+
       setState((prev) => ({
         ...prev,
         cart: [],
+        treatmentCart: [],
         listings: prev.listings.map((l) => {
           const deduct = stockDeductions.get(l.id);
           if (!deduct) return l;
@@ -562,7 +797,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true, orderIds: createdOrders.map((o) => o.id) };
     },
-    [state.cart, state.listings, state.sellers, state.user, pushToast]
+    [state.cart, state.treatmentCart, state.listings, state.sellers, state.user, pushToast]
   );
 
   const updateOrderStatus = useCallback(
@@ -590,7 +825,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return {
           ...prev,
           orders: prev.orders.map((o) =>
-            o.id === orderId ? { ...o, status, events: [...o.events, event] } : o
+            o.id === orderId
+              ? {
+                  ...o,
+                  status,
+                  ...(status === "delivered" && o.escrowStatus === "held"
+                    ? { escrowStatus: "released", paymentStatus: "paid" as const }
+                    : {}),
+                  events: [...o.events, event],
+                }
+              : o
           ),
           notifications: [
             makeNotification(
@@ -636,7 +880,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               ? {
                   ...o,
                   status: "cancelled",
-                  paymentStatus: o.paymentStatus === "paid_demo" ? "refunded" : "pending",
+                  paymentStatus:
+                    o.paymentStatus === "paid_demo" ||
+                    o.paymentStatus === "paid" ||
+                    o.paymentStatus === "escrow_held" ||
+                    o.paymentStatus === "partial_advance"
+                      ? "refund_initiated"
+                      : "pending",
+                  escrowStatus: o.escrowStatus === "held" ? "refunded" : o.escrowStatus,
                   events: [
                     ...o.events,
                     {
@@ -644,7 +895,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                       status: "cancelled",
                       title: "Order cancelled",
                       location: "System",
-                      note: "Cancelled by user; demo stock restored.",
+                      note: "Cancelled by user; reserved stock restored and refund initiated if prepaid.",
                       timestamp: new Date().toISOString(),
                     },
                   ],
@@ -657,7 +908,42 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ],
         };
       });
-      pushToast({ title: "Order cancelled", description: "Reserved demo stock has been restored.", variant: "info" });
+      pushToast({ title: "Order cancelled", description: "Reserved stock has been restored.", variant: "info" });
+    },
+    [pushToast]
+  );
+
+  const recordOrderRefund = useCallback(
+    (orderId: string, refundId: string) => {
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentStatus: "refunded",
+                escrowStatus: "refunded",
+                razorpayRefundId: refundId,
+                events: [
+                  ...o.events,
+                  {
+                    id: generateId("ev"),
+                    status: o.status,
+                    title: "Razorpay refund processed",
+                    location: "Payment Gateway",
+                    note: `Refund ID: ${refundId}. Expected credit in 5–7 business days.`,
+                    timestamp: new Date().toISOString(),
+                  },
+                ],
+              }
+            : o
+        ),
+      }));
+      pushToast({
+        title: `Refund initiated (${refundId})`,
+        description: "Expected credit back to original payment method in 5–7 business days.",
+        variant: "success",
+      });
     },
     [pushToast]
   );
@@ -1057,12 +1343,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     () => ({
       ...state,
       marketPrices: INITIAL_MARKET_PRICES,
+      treatmentLiquids: TREATMENT_LIQUIDS,
       hydrated,
       backendStatus,
       backendMessage,
       refreshBackendStatus,
       toasts,
-      cartCount: state.cart.reduce((s, c) => s + 1, 0),
+      cartCount: state.cart.length + state.treatmentCart.length,
       wishlistCount: state.wishlist.length,
       unreadNotifications: state.notifications.filter((n) => !n.read).length,
       dismissToast,
@@ -1072,11 +1359,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       updateCartQty,
       removeFromCart,
+      addTreatmentToCart,
+      updateTreatmentCartQty,
+      removeTreatmentFromCart,
       clearCart,
       toggleWishlist,
       placeOrdersFromCart,
       updateOrderStatus,
       cancelOrder,
+      recordOrderRefund,
       createListing,
       updateListing,
       setListingStatus,
@@ -1110,11 +1401,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addToCart,
       updateCartQty,
       removeFromCart,
+      addTreatmentToCart,
+      updateTreatmentCartQty,
+      removeTreatmentFromCart,
       clearCart,
       toggleWishlist,
       placeOrdersFromCart,
       updateOrderStatus,
       cancelOrder,
+      recordOrderRefund,
       createListing,
       updateListing,
       setListingStatus,

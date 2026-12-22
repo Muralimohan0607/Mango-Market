@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Brain,
   Check,
+  CheckCircle2,
   Copy,
   ImageUp,
+  Loader2,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
@@ -24,9 +26,11 @@ import {
   YAxis,
 } from "recharts";
 import { useStore } from "@/lib/store";
+import { useI18n } from "@/lib/i18n";
+import { LOCALE_MAP, SUPPORTED_LOCALES, type LocaleCode } from "@/lib/i18n/locales";
 import { INDIAN_STATES, MANGO_VARIETIES } from "@/lib/demo-data";
-import { getApiBaseUrl, mangoApi } from "@/lib/api-client";
 import { Badge } from "@/components/ui/Badge";
+import { MangoVoiceAssistant } from "@/components/ai/MangoVoiceAssistant";
 import { formatINR } from "@/lib/utils";
 
 interface ImageAssessmentResult {
@@ -37,16 +41,33 @@ interface ImageAssessmentResult {
   confidencePct: number;
   yellowRatio: number;
   greenRatio: number;
+  defects?: string[];
+  summary?: string;
   disclaimer: string;
+  isLocalCheck?: boolean;
+}
+
+interface AiStatusResponse {
+  geminiConfigured: boolean;
+  models: {
+    textVision: string;
+    transcribe: string;
+    tts: string;
+  };
 }
 
 export default function AIStudioPage() {
   const { listings, orders, bids, marketPrices, pushToast } = useStore();
+  const { locale: appLocale } = useI18n();
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const [aiStatus, setAiStatus] = useState<AiStatusResponse | null>(null);
+
   // Image quality assessment state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [assessing, setAssessing] = useState(false);
+  const [assessError, setAssessError] = useState<string | null>(null);
   const [assessment, setAssessment] = useState<ImageAssessmentResult | null>(null);
 
   // Description generator state
@@ -56,13 +77,45 @@ export default function AIStudioPage() {
   const [grade, setGrade] = useState("Export A+");
   const [packaging, setPackaging] = useState("10 kg ventilated export carton");
   const [tone, setTone] = useState<"professional" | "retail" | "export">("export");
+  const [descLocale, setDescLocale] = useState<LocaleCode>(appLocale);
   const [isOrganic, setIsOrganic] = useState(false);
   const [giTagged, setGiTagged] = useState(true);
+  const [generatingDesc, setGeneratingDesc] = useState(false);
+  const [descError, setDescError] = useState<string | null>(null);
   const [generatedDesc, setGeneratedDesc] = useState("");
+  const [descEngine, setDescEngine] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   // Smart recommendations
   const [anchorId, setAnchorId] = useState(listings[0]?.id ?? "");
+
+  useEffect(() => {
+    setDescLocale(appLocale);
+  }, [appLocale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/ai/status")
+      .then((r) => r.json())
+      .then((data: AiStatusResponse) => {
+        if (!cancelled) setAiStatus(data);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAiStatus({
+            geminiConfigured: false,
+            models: {
+              textVision: "gemini-helium",
+              transcribe: "gemini-3.5-transcribe",
+              tts: "gemini-3.8-flash-lite-tts",
+            },
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const recommendations = useMemo(() => {
     const target = listings.find((l) => l.id === anchorId);
@@ -95,7 +148,6 @@ export default function AIStudioPage() {
       .slice(0, 3);
   }, [listings, anchorId]);
 
-  // Demand prediction chart (derived from actual orders & bids in state!)
   const demandChart = useMemo(() => {
     const map = new Map<string, { variety: string; orderedKg: number; bidKg: number; projectedKg: number }>();
     for (const o of orders) {
@@ -117,7 +169,6 @@ export default function AIStudioPage() {
     }));
   }, [orders, bids]);
 
-  // Price trend chart (from sample mandi records)
   const priceTrendData = useMemo(
     () =>
       marketPrices.map((mp) => ({
@@ -128,34 +179,57 @@ export default function AIStudioPage() {
     [marketPrices]
   );
 
-  async function analyzeImageFile(file: File) {
+  async function runGeminiImageAssessment(file: File) {
+    setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setAssessing(true);
+    setAssessError(null);
+    setAssessment(null);
 
     try {
-      // If FastAPI is configured, try server-side assessment first
-      if (getApiBaseUrl()) {
-        try {
-          const res = await mangoApi.aiAssessImage(file);
-          const m = (res.color_metrics ?? {}) as Record<string, number>;
-          setAssessment({
-            filename: res.filename,
-            engineMode: res.engine_mode,
-            predictedGrade: res.predicted_grade ?? "Needs Review",
-            predictedRipeness: res.predicted_ripeness ?? "Indeterminate",
-            confidencePct: Math.round(Number(res.confidence ?? 0.5) * 100),
-            yellowRatio: Math.round((m.yellow_golden_ratio ?? 0.35) * 100),
-            greenRatio: Math.round((m.green_ratio ?? 0.25) * 100),
-            disclaimer: res.disclaimer,
-          });
-          setAssessing(false);
-          return;
-        } catch {
-          // Fall back cleanly to local browser pixel heuristic
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/ai/assess-image", {
+        method: "POST",
+        body: fd,
+      });
+      const data = (await res.json()) as ImageAssessmentResult & { error?: string; code?: string };
+
+      if (!res.ok) {
+        if (data.code === "KEY_MISSING" || data.code === "KEY_INVALID") {
+          setAiStatus((prev) =>
+            prev
+              ? { ...prev, geminiConfigured: false }
+              : {
+                  geminiConfigured: false,
+                  models: {
+                    textVision: "gemini-helium",
+                    transcribe: "gemini-3.5-transcribe",
+                    tts: "gemini-3.8-flash-lite-tts",
+                  },
+                }
+          );
         }
+        setAssessError(data.error || "Unable to analyze the image right now.");
+        return;
       }
 
-      // Real client-side Canvas RGB color analysis heuristic (no external API needed)
+      setAiStatus((prev) =>
+        prev ? { ...prev, geminiConfigured: true } : prev
+      );
+      setAssessment(data);
+      pushToast({ title: "Mango photo analyzed with Gemini Vision", variant: "success" });
+    } catch {
+      setAssessError("Network error contacting the Gemini image assessment route.");
+    } finally {
+      setAssessing(false);
+    }
+  }
+
+  async function runLocalPeelColorCheck(file: File) {
+    setAssessing(true);
+    setAssessError(null);
+    try {
       const img = new Image();
       const objUrl = URL.createObjectURL(file);
       await new Promise<void>((resolve, reject) => {
@@ -185,28 +259,26 @@ export default function AIStudioPage() {
       }
       URL.revokeObjectURL(objUrl);
 
-      const predictedRipeness =
-        yellow >= 0.32
-          ? "Ripe / Golden Stage (pixel heuristic)"
-          : green >= 0.25
-          ? "Raw / Shipping Stage (pixel heuristic)"
-          : "Semi-Ripe / Mixed Peel (pixel heuristic)";
-      const predictedGrade =
-        yellow >= 0.32 || green >= 0.25 ? "Grade A (visual hint)" : "Grade B / Inspect Manually";
       setAssessment({
         filename: file.name,
-        engineMode: "local_browser_pixel_heuristic (VISION_API_KEY not configured)",
-        predictedGrade,
-        predictedRipeness,
-        confidencePct: Math.min(72, Math.round(45 + Math.max(yellow, green) * 40)),
+        engineMode: "Local browser peel-color check (non-AI pixel ratio)",
+        predictedGrade:
+          yellow >= 0.32 || green >= 0.25 ? "Manual Grading Recommended" : "Inspect Surface Closely",
+        predictedRipeness:
+          yellow >= 0.32
+            ? "Mostly Golden / Yellow tones"
+            : green >= 0.25
+            ? "Mostly Green / Unripe tones"
+            : "Mixed peel tones",
+        confidencePct: Math.min(68, Math.round(42 + Math.max(yellow, green) * 35)),
         yellowRatio: Math.round(yellow * 100),
         greenRatio: Math.round(green * 100),
+        isLocalCheck: true,
         disclaimer:
-          "Advisory hint only — connect VISION_API_KEY in FastAPI .env for ML defect detection. Human inspection determines commercial grade.",
+          "This is a simple local browser RGB color count (not AI defect detection). Add GEMINI_API_KEY in Settings > Secrets for Gemini Vision inspection.",
       });
-      pushToast({ title: "Image analysed (advisory heuristic)", variant: "success" });
     } catch {
-      pushToast({ title: "Could not read uploaded image", variant: "error" });
+      setAssessError("Could not read the selected image in the browser.");
     } finally {
       setAssessing(false);
     }
@@ -214,37 +286,58 @@ export default function AIStudioPage() {
 
   async function handleGenerateDescription(e: React.FormEvent) {
     e.preventDefault();
-    if (getApiBaseUrl()) {
-      try {
-        const res = await mangoApi.aiGenerateDescription({
+    setGeneratingDesc(true);
+    setDescError(null);
+    setGeneratedDesc("");
+    setDescEngine(null);
+
+    try {
+      const res = await fetch("/api/ai/generate-description", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           variety,
           state,
           district,
           grade,
           packaging,
-          is_organic: isOrganic,
-          gi_tagged: giTagged,
+          isOrganic,
+          giTagged,
           tone,
-        });
-        setGeneratedDesc(res.description);
-        pushToast({ title: "Description generated via FastAPI", variant: "success" });
+          locale: descLocale,
+        }),
+      });
+      const data = (await res.json()) as {
+        description?: string;
+        engineMode?: string;
+        error?: string;
+        code?: string;
+      };
+
+      if (!res.ok || !data.description) {
+        if (data.code === "KEY_MISSING" || data.code === "KEY_INVALID") {
+          setAiStatus((prev) =>
+            prev ? { ...prev, geminiConfigured: false } : prev
+          );
+        }
+        setDescError(data.error || "Unable to generate a listing description right now.");
         return;
-      } catch {
-        // Fallback below
       }
+
+      setAiStatus((prev) =>
+        prev ? { ...prev, geminiConfigured: true } : prev
+      );
+      setGeneratedDesc(data.description);
+      setDescEngine(data.engineMode ?? "Gemini");
+      pushToast({
+        title: `Description generated in ${LOCALE_MAP[descLocale].englishName}`,
+        variant: "success",
+      });
+    } catch {
+      setDescError("Network error contacting the description generator route.");
+    } finally {
+      setGeneratingDesc(false);
     }
-    const tags = [giTagged ? "GI-tagged" : "", isOrganic ? "organic-certified" : ""]
-      .filter(Boolean)
-      .join(", ");
-    const tagText = tags ? ` (${tags})` : " (naturally ripened, carbide-free)";
-    const text =
-      tone === "export"
-        ? `Premium ${grade} ${variety} mangoes harvested in ${district}, ${state}${tagText}. Packed in ${packaging} for cold-chain air/sea export dispatch. Subject to phytosanitary and destination-country compliance verification.`
-        : tone === "retail"
-        ? `Farm-fresh ${variety} mangoes direct from ${district}, ${state}${tagText}! Hand-graded ${grade} sweetness delivered safely in ${packaging}.`
-        : `Verified ${grade} ${variety} lot from ${district}, ${state}${tagText}. Dispatched directly from grower packhouse in ${packaging} with transparent availability.`;
-    setGeneratedDesc(text);
-    pushToast({ title: "Description generated (local template)", variant: "success" });
   }
 
   function handleCopy() {
@@ -253,41 +346,88 @@ export default function AIStudioPage() {
     setTimeout(() => setCopied(false), 1800);
   }
 
+  const descLocaleMeta = LOCALE_MAP[descLocale] ?? LOCALE_MAP.en;
+
   return (
     <div className="container-app py-8 sm:py-10">
-      <div className="border-b border-orchard-200/70 pb-6">
-        <Badge tone="yellow" className="mb-2">
-          <Sparkles className="h-3 w-3" /> Advisory AI & Statistical Analytics
-        </Badge>
-        <h1 className="text-3xl font-extrabold text-orchard-900 sm:text-4xl">AI Mango Studio</h1>
-        <p className="mt-1.5 max-w-2xl text-sm text-orchard-900/65">
-          Upload mango photos for pixel-level ripeness hints, generate marketplace descriptions,
-          discover similar lots, and inspect demand & price trends.
-        </p>
+      <div className="flex flex-col justify-between gap-4 border-b border-mango-200/80 pb-6 md:flex-row md:items-end">
+        <div>
+          <Badge tone="yellow" className="mb-2">
+            <Sparkles className="h-3 w-3" /> Gemini AI &amp; 23-Language Voice Assistant
+          </Badge>
+          <h1 className="text-3xl font-extrabold text-orchard-900 sm:text-4xl">AI Mango Studio</h1>
+          <p className="mt-1.5 max-w-2xl text-sm text-orchard-900/65">
+            Speak with Mango Mitr in all 22 Eighth Schedule Indian languages + English, assess mango
+            photos with Gemini Vision, generate multilingual listings, and analyze mandi trends.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/crop-care#scanner" className="btn-primary text-xs whitespace-nowrap">
+            <ImageUp className="h-4 w-4" />
+            AI Leaf &amp; Disease Scanner
+          </Link>
+          <Link href="/tools" className="btn-secondary text-xs whitespace-nowrap">
+            <TrendingUp className="h-4 w-4" />
+            Profit Calculator
+          </Link>
+        </div>
       </div>
 
-      {/* External API transparency notice */}
-      <div className="mt-5 flex items-start gap-3 rounded-2xl border border-mango-300 bg-mango-50 p-4 text-xs text-mango-900">
-        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-mango-700" />
-        <p>
-          <strong>External credentials status:</strong> Hosted Vision/LLM APIs (
-          <code>VISION_API_KEY</code>, <code>LLM_API_KEY</code>) are{" "}
-          <strong>not configured</strong>. Image assessment uses real local RGB pixel heuristics and
-          forecasts use SQL/statistical projections — human inspection always determines commercial
-          grade.
-        </p>
-      </div>
+      {/* Live Server-Side Gemini Status Banner */}
+      {aiStatus && (
+        <div
+          className={`mt-5 flex items-start gap-3 rounded-2xl border p-4 text-xs ${
+            aiStatus.geminiConfigured
+              ? "border-orchard-200 bg-orchard-50 text-orchard-900"
+              : "border-mango-300 bg-mango-50 text-mango-900"
+          }`}
+        >
+          {aiStatus.geminiConfigured ? (
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-orchard-700" />
+          ) : (
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-mango-700" />
+          )}
+          <p className="leading-relaxed">
+            {aiStatus.geminiConfigured ? (
+              <>
+                <strong>Gemini AI connected on server:</strong> Using{" "}
+                <code>{aiStatus.models.textVision}</code> for vision &amp; multilingual chat,{" "}
+                <code>{aiStatus.models.transcribe}</code> for 23-language voice transcription, and{" "}
+                <code>{aiStatus.models.tts}</code> for natural voice replies.
+              </>
+            ) : (
+              <>
+                <strong>Gemini server routes ready:</strong> The old unconfigured{" "}
+                <code>VISION_API_KEY</code> / <code>LLM_API_KEY</code> setup has been replaced with
+                built-in Gemini server routes. Add <code>GEMINI_API_KEY</code> in{" "}
+                <strong>Settings &gt; Secrets</strong> to activate live Gemini Vision, 23-language
+                transcription, listing generation, and natural TTS playback.
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
+      {/* Featured 23-Language Indian AI Voice Assistant */}
+      <section className="mt-6">
+        <MangoVoiceAssistant
+          embedded
+          geminiConfigured={aiStatus?.geminiConfigured ?? null}
+          onSelectLocale={(code) => setDescLocale(code)}
+        />
+      </section>
 
       {/* Row 1: Image Assessment + Description Generator */}
       <div className="mt-7 grid grid-cols-1 gap-7 lg:grid-cols-2">
         {/* Image Assessment */}
         <section className="card p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold text-orchard-900">
-            <ImageUp className="h-5 w-5 text-orchard-600" />
+            <ImageUp className="h-5 w-5 text-mango-600" />
             Mango Quality Image Assessment
           </h2>
           <p className="mt-1 text-xs text-orchard-900/60">
-            Measures golden-yellow vs. green peel pixel ratios (JPEG/PNG/WebP).
+            Upload a mango photo for Gemini Vision grade, ripeness, peel color ratio, and defect
+            inspection (JPEG/PNG/WebP).
           </p>
 
           <input
@@ -297,14 +437,15 @@ export default function AIStudioPage() {
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) analyzeImageFile(f);
+              if (f) void runGeminiImageAssessment(f);
             }}
           />
 
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="mt-4 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-orchard-300 bg-orchard-50/50 px-4 py-8 text-center transition hover:border-orchard-600 hover:bg-orchard-50"
+            disabled={assessing}
+            className="mt-4 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-mango-300 bg-mango-50/50 px-4 py-8 text-center transition hover:border-mango-500 hover:bg-mango-50 disabled:opacity-60"
           >
             {previewUrl ? (
               <img
@@ -313,21 +454,53 @@ export default function AIStudioPage() {
                 className="mb-3 h-40 rounded-xl object-cover shadow-soft"
               />
             ) : (
-              <ImageUp className="mb-2 h-8 w-8 text-orchard-600" />
+              <ImageUp className="mb-2 h-8 w-8 text-mango-600" />
             )}
-            <span className="text-sm font-bold text-orchard-800">
-              {assessing ? "Analysing image pixels…" : "Click to upload a mango photo"}
+            <span className="inline-flex items-center gap-1.5 text-sm font-bold text-orchard-900">
+              {assessing ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-mango-600" /> Inspecting mango
+                  photo…
+                </>
+              ) : (
+                "Click to upload a mango photo"
+              )}
             </span>
             <span className="mt-0.5 text-xs text-orchard-900/55">Max 8 MB · JPG, PNG, WebP</span>
           </button>
 
+          {assessError && (
+            <div className="mt-4 space-y-2 rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <p className="leading-relaxed">{assessError}</p>
+              </div>
+              {selectedFile && (
+                <button
+                  type="button"
+                  onClick={() => void runLocalPeelColorCheck(selectedFile)}
+                  className="btn-secondary px-3 py-1.5 text-[11px]"
+                >
+                  Run Local Peel-Color Check (non-AI)
+                </button>
+              )}
+            </div>
+          )}
+
           {assessment && (
-            <div className="mt-5 rounded-2xl border border-orchard-200 bg-orchard-50/60 p-4 text-xs">
+            <div className="mt-5 rounded-2xl border border-mango-200 bg-mango-50/50 p-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-orchard-900">{assessment.predictedGrade}</span>
-                <Badge tone="yellow">Confidence: {assessment.confidencePct}% (heuristic)</Badge>
+                <Badge tone={assessment.isLocalCheck ? "yellow" : "green"}>
+                  Confidence: {assessment.confidencePct}%
+                  {assessment.isLocalCheck ? " (color check)" : ""}
+                </Badge>
               </div>
               <p className="mt-1 font-semibold text-orchard-800">{assessment.predictedRipeness}</p>
+
+              {assessment.summary && (
+                <p className="mt-2 leading-relaxed text-orchard-900/80">{assessment.summary}</p>
+              )}
 
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div>
@@ -353,17 +526,39 @@ export default function AIStudioPage() {
                   </div>
                 </div>
               </div>
-              <p className="mt-3 text-[11px] text-orchard-900/60">{assessment.disclaimer}</p>
+
+              {assessment.defects && assessment.defects.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1 text-[11px] font-semibold text-orchard-900/75">
+                    Observed notes:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {assessment.defects.map((defect) => (
+                      <Badge key={defect} tone="yellow">
+                        {defect}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <p className="mt-3 text-[11px] text-orchard-900/60">
+                <strong>{assessment.engineMode}:</strong> {assessment.disclaimer}
+              </p>
             </div>
           )}
         </section>
 
-        {/* Description Generator */}
+        {/* Multilingual Description Generator */}
         <section className="card p-6">
           <h2 className="flex items-center gap-2 text-lg font-bold text-orchard-900">
             <Brain className="h-5 w-5 text-mango-600" />
             AI Listing Description Generator
           </h2>
+          <p className="mt-1 text-xs text-orchard-900/60">
+            Generate polished mango listings via Gemini in any of the 23 supported languages.
+          </p>
+
           <form onSubmit={handleGenerateDescription} className="mt-4 space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -424,6 +619,21 @@ export default function AIStudioPage() {
               </div>
             </div>
 
+            <div>
+              <label className="label">Output Language (23 Indian Languages + English)</label>
+              <select
+                value={descLocale}
+                onChange={(e) => setDescLocale(e.target.value as LocaleCode)}
+                className="input"
+              >
+                {SUPPORTED_LOCALES.map((loc) => (
+                  <option key={loc.code} value={loc.code}>
+                    {loc.nativeName} — {loc.englishName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="flex gap-5 pt-1 text-xs font-medium text-orchard-900">
               <label className="flex items-center gap-2">
                 <input
@@ -445,22 +655,50 @@ export default function AIStudioPage() {
               </label>
             </div>
 
-            <button type="submit" className="btn-primary w-full">
-              <Sparkles className="h-4 w-4" /> Generate Description
+            <button type="submit" disabled={generatingDesc} className="btn-primary w-full">
+              {generatingDesc ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Generating in{" "}
+                  {descLocaleMeta.englishName}…
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" /> Generate Description
+                </>
+              )}
             </button>
           </form>
 
+          {descError && (
+            <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+              <p className="leading-relaxed">{descError}</p>
+            </div>
+          )}
+
           {generatedDesc && (
-            <div className="mt-4 rounded-xl border border-orchard-200 bg-orchard-50/50 p-4">
-              <p className="text-sm leading-relaxed text-orchard-900">{generatedDesc}</p>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="btn-secondary mt-3 px-3 py-1.5 text-xs"
+            <div className="mt-4 rounded-xl border border-mango-200 bg-mango-50/50 p-4">
+              <p
+                dir={descLocaleMeta.dir}
+                className="text-sm leading-relaxed text-orchard-900"
               >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Copied!" : "Copy text"}
-              </button>
+                {generatedDesc}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copied ? "Copied!" : "Copy text"}
+                </button>
+                {descEngine && (
+                  <span className="text-[11px] font-medium text-orchard-900/55">
+                    {descEngine}
+                  </span>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -473,7 +711,7 @@ export default function AIStudioPage() {
             <div>
               <h2 className="text-base font-bold text-orchard-900">Demand Projection (kg)</h2>
               <p className="text-xs text-orchard-900/55">
-                Calculated from active orders & bids (statistical formula)
+                Calculated from active orders &amp; bids (statistical formula)
               </p>
             </div>
             <Badge tone="green">Live State</Badge>
@@ -565,7 +803,7 @@ export default function AIStudioPage() {
             <Link
               key={listing.id}
               href={`/listings/${listing.id}`}
-              className="group overflow-hidden rounded-2xl border border-orchard-100 bg-orchard-50/40 p-3 transition hover:border-orchard-300 hover:bg-white"
+              className="group overflow-hidden rounded-2xl border border-mango-100 bg-mango-50/30 p-3 transition hover:border-mango-300 hover:bg-white"
             >
               <img
                 src={listing.images[0]}

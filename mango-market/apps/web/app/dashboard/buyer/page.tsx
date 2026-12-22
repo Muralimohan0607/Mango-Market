@@ -37,10 +37,26 @@ export default function BuyerDashboardPage() {
       title="Buyer Dashboard"
       subtitle="Track your purchases, negotiate bulk quotes, and watch target mango prices."
       actions={
-        <Link href="/marketplace" className="btn-primary text-xs">
-          <ShoppingBag className="h-4 w-4" />
-          Browse Fresh Lots
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/tools#subscriptions"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <Package className="h-4 w-4 text-mango-300" />
+            Weekly Box Plans
+          </Link>
+          <Link
+            href="/wholesale"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <Gavel className="h-4 w-4 text-mango-300" />
+            Wholesale Quotes
+          </Link>
+          <Link href="/marketplace" className="btn-primary text-xs">
+            <ShoppingBag className="h-4 w-4" />
+            Browse Fresh Lots
+          </Link>
+        </div>
       }
     >
       {/* KPIs */}
@@ -72,9 +88,55 @@ export default function BuyerDashboardPage() {
         />
       </div>
 
+      {/* Fresh Season Picks */}
+      <section className="rounded-3xl border border-mango-200/80 bg-white p-5 shadow-soft">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-orchard-950">
+              Fresh Mango Picks for You
+            </h2>
+            <p className="text-xs text-orchard-900/55">
+              Top orchard lots available right now · tap any lot to inspect or order
+            </p>
+          </div>
+          <Link href="/marketplace" className="text-xs font-bold text-mango-700 hover:underline">
+            Explore all →
+          </Link>
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {listings
+            .filter((l) => l.status === "active")
+            .slice(0, 4)
+            .map((lot) => (
+              <Link
+                key={lot.id}
+                href={`/listings/${lot.id}`}
+                className="group overflow-hidden rounded-2xl border border-mango-100 bg-mango-50/35 transition duration-200 hover:-translate-y-0.5 hover:border-mango-400 hover:bg-white hover:shadow-soft"
+              >
+                <div className="aspect-[16/10] overflow-hidden">
+                  <img
+                    src={lot.images[0]}
+                    alt={lot.title}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                </div>
+                <div className="p-3">
+                  <p className="truncate text-xs font-bold text-orchard-950">{lot.title}</p>
+                  <p className="mt-0.5 text-[11px] text-orchard-900/55">
+                    {lot.district}, {lot.state} · {lot.grade}
+                  </p>
+                  <p className="mt-1.5 font-display text-sm font-extrabold text-mango-700 tabular-nums">
+                    {formatINR(lot.pricePerKg)}/kg
+                  </p>
+                </div>
+              </Link>
+            ))}
+        </div>
+      </section>
+
       {/* Recent Orders */}
       <section className="card overflow-hidden">
-        <div className="flex items-center justify-between border-b border-orchard-100 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-mango-100 px-5 py-4">
           <h2 className="text-base font-bold text-orchard-900">Recent Orders</h2>
           <Link href="/orders" className="text-xs font-bold text-orchard-700 hover:underline">
             View all →

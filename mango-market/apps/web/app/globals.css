@@ -10,8 +10,13 @@
 
   body {
     @apply bg-cream text-orchard-900 font-sans selection:bg-mango-200 selection:text-orchard-950;
+    background-image:
+      radial-gradient(circle at 8% 0%, rgba(251, 191, 36, 0.14), transparent 36%),
+      radial-gradient(circle at 92% 4%, rgba(249, 115, 22, 0.09), transparent 34%);
+    background-attachment: fixed;
     font-family:
-      "Inter",
+      "DM Sans",
+      "Plus Jakarta Sans",
       "Noto Sans",
       "Noto Sans Devanagari",
       "Noto Sans Kannada",
@@ -41,19 +46,19 @@
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-orchard-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-orchard-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-orchard-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition duration-200 hover:bg-orchard-800 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-mango {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-mango-400 px-5 py-2.5 text-sm font-bold text-orchard-950 shadow-mango transition hover:bg-mango-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-mango-400 via-mango-500 to-saffron-500 px-5 py-2.5 text-sm font-extrabold text-orchard-950 shadow-mango transition duration-200 hover:brightness-105 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-orchard-200 bg-white px-5 py-2.5 text-sm font-semibold text-orchard-800 transition hover:border-orchard-400 hover:bg-orchard-50 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-mango-200 bg-white px-5 py-2.5 text-sm font-semibold text-orchard-900 transition duration-200 hover:border-mango-400 hover:bg-mango-50 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-orchard-700 transition hover:bg-orchard-50 hover:text-orchard-900;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-orchard-800 transition hover:bg-mango-50 hover:text-mango-900;
   }
 
   .btn-danger {
@@ -61,30 +66,166 @@
   }
 
   .card {
-    @apply rounded-2xl border border-orchard-100/90 bg-white shadow-soft;
+    @apply rounded-2xl border border-mango-200/70 bg-white/95 shadow-soft;
   }
 
   .input {
-    @apply w-full rounded-xl border border-orchard-200 bg-white px-3.5 py-2.5 text-sm text-orchard-900 placeholder:text-orchard-900/40 transition focus:border-orchard-500 focus:outline-none focus:ring-2 focus:ring-orchard-500/20;
+    @apply w-full rounded-xl border border-mango-200 bg-white px-3.5 py-2.5 text-sm text-orchard-900 placeholder:text-orchard-900/40 transition focus:border-mango-500 focus:outline-none focus:ring-2 focus:ring-mango-400/25;
   }
 
   .label {
     @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-orchard-800/80;
   }
+
+  .bg-mango-sunset {
+    background-image: linear-gradient(125deg, #102b1c 0%, #1d4628 32%, #7c4a0a 72%, #c2590a 100%);
+    background-size: 200% 200%;
+    animation: mango-gradient-shift 14s ease-in-out infinite;
+  }
 }
 
-/* Clean custom scrollbar */
+/* Compositor-only Mango Animations */
+@keyframes mango-gradient-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes mango-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) rotate(5deg);
+  }
+}
+
+@keyframes mango-sway {
+  0%, 100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes mango-orb-pulse {
+  0%, 100% {
+    transform: scale(1) translate3d(0, 0, 0);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.12) translate3d(8px, -8px, 0);
+    opacity: 1;
+  }
+}
+
+/* Tap / Click Flying Mango Water-Droplet Splash */
+@keyframes mango-splash-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.25);
+    opacity: 0.72;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes mango-splash-arc {
+  0% {
+    transform: translate3d(-50%, -50%, 0) scale(0.55) rotate(0deg);
+    opacity: 0.96;
+  }
+  42% {
+    transform: translate3d(calc(-50% + var(--mx)), calc(-50% + var(--my)), 0) scale(1.08)
+      rotate(calc(var(--mrot) * 0.55));
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(-50% + var(--mx) * 1.28), calc(-50% + var(--mdrop)), 0)
+      scale(0.22) rotate(var(--mrot));
+    opacity: 0;
+  }
+}
+
+.mango-splash-ring {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  border: 2px solid rgba(245, 158, 11, 0.72);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+  animation: mango-splash-ripple 520ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mango-splash-droplet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.32);
+  animation: mango-splash-arc 620ms cubic-bezier(0.22, 0.9, 0.32, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mango-splash-fruit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: 0;
+  animation: mango-splash-arc 760ms cubic-bezier(0.18, 0.88, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.mango-float-item {
+  animation: mango-float 6.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mango-sway {
+  animation: mango-sway 4.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.mango-orb {
+  animation: mango-orb-pulse 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-mango-sunset,
+  .mango-float-item,
+  .mango-sway,
+  .mango-orb,
+  .mango-splash-ring,
+  .mango-splash-droplet,
+  .mango-splash-fruit {
+    animation: none !important;
+  }
+}
+
+/* Warm mango scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #f5f4ec;
+  background: #fff3d6;
 }
 ::-webkit-scrollbar-thumb {
-  background: #c7d9ce;
+  background: #f59e0b;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #92b8a1;
+  background: #d97706;
 }

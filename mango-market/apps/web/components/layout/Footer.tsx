@@ -24,13 +24,13 @@ export function Footer() {
   }
 
   return (
-    <footer className="mt-16 border-t border-orchard-200/70 bg-orchard-950 text-orchard-100">
+    <footer className="mt-16 border-t-2 border-mango-500/60 bg-gradient-to-br from-orchard-950 via-[#1a341f] to-[#4a2b07] text-orchard-100">
       <div className="container-app py-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand column */}
           <div className="space-y-4">
-            <Link href="/" className="inline-flex items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-mango-400 text-lg">
+            <Link href="/" className="group inline-flex items-center gap-2.5">
+              <span className="mango-sway flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-mango-300 via-mango-400 to-saffron-500 text-lg shadow-mango">
                 🥭
               </span>
               <span className="font-display text-xl font-extrabold text-white">
@@ -57,6 +57,31 @@ export function Footer() {
               <li>
                 <Link href="/marketplace" className="transition hover:text-white">
                   Browse Mango Catalogue
+                </Link>
+              </li>
+              <li>
+                <Link href="/crop-care" className="transition hover:text-white">
+                  Diseases &amp; Treatment Liquids
+                </Link>
+              </li>
+              <li>
+                <Link href="/features" className="transition hover:text-white">
+                  Smart Features Hub (All 6 Tools)
+                </Link>
+              </li>
+              <li>
+                <Link href="/tools" className="transition hover:text-white">
+                  Profit Calculator &amp; Box Plans
+                </Link>
+              </li>
+              <li>
+                <Link href="/wholesale" className="transition hover:text-white">
+                  Wholesale Quotes &amp; Sample Boxes
+                </Link>
+              </li>
+              <li>
+                <Link href="/mobile" className="transition hover:text-white">
+                  Mobile App & Install (PWA)
                 </Link>
               </li>
               <li>

@@ -2,12 +2,12 @@
   "name": "mango-market",
   "private": true,
   "version": "0.1.0",
-  "packageManager": "pnpm@9.15.0",
   "scripts": {
-    "dev": "pnpm --parallel --filter @mango-market/web --filter @mango-market/api dev",
-    "build": "pnpm -r build",
-    "lint": "pnpm -r lint",
-    "typecheck": "pnpm -r typecheck"
+    "dev": "npm run dev --workspace=@mango-market/web",
+    "build": "npm run build --workspace=@mango-market/web",
+    "start": "npm run start --workspace=@mango-market/web",
+    "lint": "npm run lint --workspace=@mango-market/web",
+    "typecheck": "npm run typecheck --workspace=@mango-market/web"
   },
   "devDependencies": {
     "typescript": "^5.7.3"

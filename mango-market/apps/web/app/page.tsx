@@ -1,461 +1,428 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import {
   ArrowRight,
-  ArrowUpRight,
-  Award,
-  CheckCircle2,
-  Leaf,
+  ChevronDown,
+  Clock,
   MapPin,
+  Search,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Sprout,
   Star,
   Store,
   TrendingDown,
   TrendingUp,
-  Truck,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
+import { useQuickCommerce } from "@/lib/quick-commerce";
 import { ProductCard } from "@/components/marketplace/ProductCard";
-import { Badge } from "@/components/ui/Badge";
-import { formatINR } from "@/lib/utils";
+import { MangoAmbientLayer, MangoSwingingCluster } from "@/components/theme/MangoMotion";
+import { cn, formatINR } from "@/lib/utils";
 
-const VARIETY_SHOWCASE = [
-  { name: "Alphonso", region: "Ratnagiri & Devgad", image: "/images/alphonso.jpg" },
-  { name: "Kesar", region: "Talala Gir, Gujarat", image: "/images/kesar.jpg" },
-  { name: "Banganapalli", region: "Andhra Pradesh", image: "/images/banganapalli.jpg" },
-  { name: "Dashehari", region: "Malihabad, UP", image: "/images/dashehari.jpg" },
-  { name: "Langra", region: "Varanasi Belt", image: "/images/langra.jpg" },
-  { name: "Totapuri", region: "Kolar & Srinivaspur", image: "/images/totapuri.jpg" },
+const VARIETY_TILES = [
+  { id: "all", label: "All Mangoes", image: "/images/hero-orchard.jpg" },
+  { id: "Alphonso", label: "Alphonso", image: "/images/alphonso.jpg" },
+  { id: "Kesar", label: "Gir Kesar", image: "/images/kesar.jpg" },
+  { id: "Banganapalli", label: "Banganapalli", image: "/images/banganapalli.jpg" },
+  { id: "Dashehari", label: "Dashehari", image: "/images/dashehari.jpg" },
+  { id: "Langra", label: "Langra", image: "/images/langra.jpg" },
+  { id: "Totapuri", label: "Totapuri", image: "/images/totapuri.jpg" },
 ];
 
-const ROLES = [
-  {
-    title: "Farmers & Growers",
-    desc: "List fresh harvests, track orchard stock, receive verified bulk bids, and compare against mandi observations.",
-    href: "/dashboard/farmer",
-    icon: Sprout,
-    cta: "Farmer Dashboard",
-  },
-  {
-    title: "Buyers & Retailers",
-    desc: "Discover GI-tagged and organic lots, save favorites, negotiate custom quotes, and track every crate.",
-    href: "/dashboard/buyer",
-    icon: ShoppingBag,
-    cta: "Buyer Dashboard",
-  },
-  {
-    title: "Wholesalers & Exporters",
-    desc: "Manage multi-lot inventory, confirm bulk purchase orders, schedule pre-cooled dispatch, and counter bids.",
-    href: "/dashboard/seller",
-    icon: Store,
-    cta: "Seller Dashboard",
-  },
-  {
-    title: "Platform Governance",
-    desc: "Approve KYC verifications, moderate listings, resolve order disputes, and inspect the audit log.",
-    href: "/dashboard/admin",
-    icon: ShieldCheck,
-    cta: "Admin Dashboard",
-  },
-];
-
-const PILLARS = [
-  {
-    num: "01",
-    title: "Carbide-Free Quality Grading",
-    desc: "Every listing displays Brix sweetness, defect rate, ripeness stage, and inspection details before you buy.",
-  },
-  {
-    num: "02",
-    title: "Transparent Price Separation",
-    desc: "Government-format mandi benchmarks stay strictly separate from farmer asking prices and buyer offers.",
-  },
-  {
-    num: "03",
-    title: "Multi-Seller Cart & Checkout",
-    desc: "Shop across regions in one checkout. Orders split automatically per orchard with reserved stock.",
-  },
-  {
-    num: "04",
-    title: "Cold-Chain Ready Tracking",
-    desc: "Follow milestone events from harvest confirmation and packing to dispatch and delivery proof.",
-  },
-];
+type QuickFilter = "all" | "organic" | "gi" | "export" | "value";
 
 export default function HomePage() {
   const { listings, sellers, marketPrices } = useStore();
-  const { t, translateVariety } = useI18n();
-  const activeListings = listings.filter((l) => l.status === "active").slice(0, 6);
+  const { translateVariety } = useI18n();
+  const { location, openLocationModal } = useQuickCommerce();
+
+  const [selectedVariety, setSelectedVariety] = useState("all");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>("all");
+  const [searchTerm, setSearchTerm] = useState("");
+
+  const activeListings = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return listings.filter((l) => {
+      if (l.status !== "active") return false;
+      if (selectedVariety !== "all" && l.variety !== selectedVariety)
+        return false;
+      if (quickFilter === "organic" && !l.isOrganic) return false;
+      if (quickFilter === "gi" && !l.giTagged) return false;
+      if (quickFilter === "export" && !l.exportReady) return false;
+      if (quickFilter === "value" && l.pricePerKg > 200) return false;
+      if (q) {
+        const hay = `${l.title} ${l.variety} ${l.district} ${l.state}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [listings, selectedVariety, quickFilter, searchTerm]);
+
   const topSellers = sellers.filter((s) => s.verified).slice(0, 3);
 
   return (
-    <div className="overflow-x-clip">
-      {/* Hero Section */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-orchard-950 via-orchard-900 to-orchard-800 text-white">
-        <div className="absolute inset-0">
-          <img
-            src="/images/hero-orchard.jpg"
-            alt="Sunlit Indian mango orchard"
-            className="h-full w-full object-cover opacity-30 mix-blend-luminosity"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-orchard-950/95 via-orchard-900/80 to-orchard-900/40" />
-        </div>
-
-        <div className="container-app relative grid items-center gap-10 py-14 lg:grid-cols-12 lg:py-20">
-          <div className="lg:col-span-7">
-            <span className="inline-flex items-center gap-2 rounded-full border border-mango-400/40 bg-mango-400/15 px-3.5 py-1 text-xs font-bold uppercase tracking-widest text-mango-300">
-              <Sparkles className="h-3.5 w-3.5" />
-              {t.hero.eyebrow}
-            </span>
-            <h1 className="mt-5 text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl">
-              {t.hero.titleLine1}{" "}
-              <span className="bg-gradient-to-r from-mango-200 via-mango-300 to-mango-400 bg-clip-text text-transparent">
-                {t.hero.titleHighlight}
-              </span>
-            </h1>
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-orchard-100/85 sm:text-lg">
-              {t.hero.subtitle}
-            </p>
-
-            <div className="mt-8 flex flex-wrap gap-3.5">
-              <Link href="/marketplace" className="btn-mango px-6 py-3 text-sm">
-                {t.hero.exploreCta}
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                href="/dashboard/farmer"
-                className="inline-flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-6 py-3 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/20"
+    <div className="bg-transparent">
+      {/* Section 1: Animated Mango Sunset Hero + Location & Instant Search */}
+      <section className="bg-mango-sunset relative overflow-hidden text-white">
+        <MangoAmbientLayer variant="hero" />
+        <div className="container-app relative z-10 grid items-stretch gap-6 py-7 lg:grid-cols-12 lg:py-10">
+          <div className="flex flex-col justify-center lg:col-span-7">
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={openLocationModal}
+                className="inline-flex w-fit items-center gap-2 rounded-xl bg-white/15 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-white/25 active:scale-[0.98]"
               >
-                <Sprout className="h-4 w-4 text-mango-300" />
-                {t.hero.sellCta}
-              </Link>
+                <Clock className="h-3.5 w-3.5 text-mango-200" />
+                <span className="font-bold text-mango-200">
+                  {location.expressEta}
+                </span>
+                <span className="text-white/50">·</span>
+                <MapPin className="h-3.5 w-3.5 text-white/85" />
+                <span className="max-w-[180px] truncate sm:max-w-none">
+                  {location.city} {location.pincode}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-white/75" />
+              </button>
+              <MangoSwingingCluster className="hidden sm:inline-flex" />
             </div>
 
-            <div className="mt-9 grid max-w-lg grid-cols-3 gap-4 border-t border-white/15 pt-6">
-              <div>
-                <p className="font-display text-2xl font-extrabold text-mango-300 sm:text-3xl">
-                  {listings.filter((l) => l.status === "active").length}+
-                </p>
-                <p className="text-xs text-orchard-200/80">Active Demo Lots</p>
+            <h1 className="animate-mango-rise max-w-2xl text-balance font-display text-3xl font-extrabold leading-[1.08] tracking-tight sm:text-4xl lg:text-[2.85rem]">
+              Sun-ripened mangoes delivered fast from Indian orchards.
+            </h1>
+            <p className="animate-mango-rise mt-3 max-w-xl text-sm leading-relaxed text-amber-50/90 sm:text-[15px]" style={{ animationDelay: "80ms" }}>
+              Order carbide-free Alphonso, Gir Kesar, Banganapalli, and more
+              with instant basket pricing, cold-hub slots, and transparent
+              mandi references.
+            </p>
+
+            {/* Instant Search Bar */}
+            <div className="animate-mango-rise mt-5 flex max-w-xl gap-2" style={{ animationDelay: "140ms" }}>
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mango-700" />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search Alphonso, Kesar, organic, Ratnagiri..."
+                  className="h-11 w-full rounded-xl bg-white pl-10 pr-4 text-sm text-orchard-900 placeholder:text-orchard-900/45 shadow-sm focus:outline-none focus:ring-2 focus:ring-mango-300"
+                />
               </div>
-              <div>
-                <p className="font-display text-2xl font-extrabold text-white sm:text-3xl">
-                  {sellers.filter((s) => s.verified).length}
-                </p>
-                <p className="text-xs text-orchard-200/80">Verified Growers</p>
-              </div>
-              <div>
-                <p className="font-display text-2xl font-extrabold text-white sm:text-3xl">8</p>
-                <p className="text-xs text-orchard-200/80">Mango Varieties</p>
-              </div>
+              <Link
+                href="/marketplace"
+                className="btn-mango h-11 shrink-0 px-5 whitespace-nowrap"
+              >
+                All Lots
+                <ArrowRight className="h-4 w-4" />
+              </Link>
             </div>
           </div>
 
-          {/* Right visual card */}
-          <div className="lg:col-span-5">
-            <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-white/10 p-3 shadow-2xl backdrop-blur-md">
+          {/* Focal Hero Card */}
+          <div className="animate-mango-rise hidden lg:col-span-5 lg:block" style={{ animationDelay: "180ms" }}>
+            <div className="group relative h-full min-h-[250px] overflow-hidden rounded-2xl border border-mango-200/35 shadow-card">
               <img
                 src="/images/alphonso.jpg"
                 alt="Fresh Ratnagiri Alphonso mangoes"
-                className="aspect-[4/3] w-full rounded-2xl object-cover"
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
               />
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl bg-white p-4 text-orchard-900">
+              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+              <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
                 <div>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-mango-100 px-2 py-0.5 text-[10px] font-bold uppercase text-mango-800">
-                    <Award className="h-3 w-3" /> GI Tagged · Export A+
-                  </span>
-                  <h2 className="mt-1 font-display text-base font-bold">
-                    Ratnagiri Alphonso
-                  </h2>
-                  <p className="text-xs text-orchard-900/60">Konkan Crown Orchards · Demo Lot</p>
-                </div>
-                <div className="text-right">
-                  <p className="font-display text-xl font-extrabold text-orchard-800">
-                    {formatINR(340)}
-                    <span className="text-xs font-normal text-orchard-900/55">/kg</span>
+                  <p className="text-[11px] font-semibold text-mango-200">
+                    GI Tagged · Ratnagiri · Naturally Ripened
                   </p>
-                  <Link
-                    href="/listings/lst-alphonso-01"
-                    className="mt-1 inline-flex items-center gap-1 text-xs font-bold text-orchard-700 hover:underline"
-                  >
-                    View lot <ArrowUpRight className="h-3.5 w-3.5" />
-                  </Link>
+                  <p className="mt-0.5 font-display text-xl font-extrabold text-white">
+                    Devgad &amp; Ratnagiri Alphonso
+                  </p>
                 </div>
+                <Link
+                  href="/listings/lst-alphonso-01"
+                  className="shrink-0 rounded-xl bg-gradient-to-r from-mango-300 to-mango-400 px-3.5 py-2 text-xs font-extrabold text-orchard-950 transition hover:brightness-105 active:scale-95 whitespace-nowrap"
+                >
+                  Shop {formatINR(340)}/kg
+                </Link>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Demo Mandi Price Ticker Strip */}
-      <section className="border-b border-mango-200 bg-mango-50/90">
-        <div className="container-app flex flex-col gap-3 py-3.5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="rounded-md bg-mango-400 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-orchard-950">
-              Demo Mandi Ref
-            </span>
-            <span className="text-xs font-semibold text-orchard-900/75">
-              Sample modal rates (not live feeds):
-            </span>
-          </div>
-          <div className="flex gap-4 overflow-x-auto pb-1 lg:pb-0">
-            {marketPrices.slice(0, 4).map((mp) => {
-              const delta = mp.modalPricePerQuintal - mp.previousModalPerQuintal;
-              const up = delta >= 0;
-              return (
-                <Link
-                  key={mp.id}
-                  href="/market-prices"
-                  className="flex shrink-0 items-center gap-2 rounded-lg border border-mango-200/80 bg-white px-3 py-1.5 text-xs transition hover:border-orchard-400"
-                >
-                  <span className="font-bold text-orchard-900">{mp.variety}</span>
-                  <span className="text-orchard-900/55">{mp.state}</span>
-                  <span className="font-extrabold text-orchard-800">
-                    ₹{Math.round(mp.modalPricePerQuintal / 100)}/kg
-                  </span>
-                  <span
-                    className={`inline-flex items-center font-bold ${
-                      up ? "text-orchard-600" : "text-red-600"
-                    }`}
-                  >
-                    {up ? (
-                      <TrendingUp className="h-3 w-3" />
-                    ) : (
-                      <TrendingDown className="h-3 w-3" />
-                    )}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Shop by Variety */}
-      <section className="container-app py-16">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-orchard-600">
-              Iconic Indian Cultivars
-            </p>
-            <h2 className="mt-1.5 text-3xl font-extrabold tracking-tight text-orchard-900">
-              {t.hero.exploreVarieties}
-            </h2>
-          </div>
+      {/* Section 2: Shop by Variety Horizontal Thumbnail Rail */}
+      <section className="container-app pt-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-extrabold text-orchard-900 sm:text-xl">
+            Shop by Variety
+          </h2>
           <Link
-            href="/marketplace"
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-orchard-700 hover:text-orchard-900"
+            href="/compare"
+            className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
           >
-            View all varieties <ArrowRight className="h-4 w-4" />
+            Compare prices →
           </Link>
         </div>
 
-        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-          {VARIETY_SHOWCASE.map((v) => (
-            <Link
-              key={v.name}
-              href={`/marketplace?variety=${encodeURIComponent(v.name)}`}
-              className="group overflow-hidden rounded-2xl border border-orchard-100 bg-white p-2.5 shadow-soft transition hover:-translate-y-0.5 hover:border-mango-300 hover:shadow-card"
-            >
-              <div className="aspect-square overflow-hidden rounded-xl bg-orchard-50">
-                <img
-                  src={v.image}
-                  alt={v.name}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-110"
-                />
-              </div>
-              <h3 className="mt-3 text-center text-sm font-bold text-orchard-900">{translateVariety(v.name)}</h3>
-              <p className="truncate text-center text-[11px] text-orchard-900/55">{v.region}</p>
-            </Link>
-          ))}
+        <div className="mt-3.5 flex gap-3 overflow-x-auto pb-2">
+          {VARIETY_TILES.map((tile, idx) => {
+            const active = selectedVariety === tile.id;
+            return (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => setSelectedVariety(tile.id)}
+                style={{ animationDelay: `${idx * 45}ms` }}
+                className="animate-mango-rise group flex w-20 shrink-0 flex-col items-center gap-1.5 text-center transition hover:-translate-y-0.5 active:scale-95 sm:w-24"
+              >
+                <div
+                  className={cn(
+                    "aspect-square w-full overflow-hidden rounded-2xl border-2 bg-white p-0.5 transition duration-200",
+                    active
+                      ? "border-mango-500 shadow-mango ring-2 ring-mango-200"
+                      : "border-transparent group-hover:border-mango-300"
+                  )}
+                >
+                  <img
+                    src={tile.image}
+                    alt={tile.label}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full rounded-[13px] object-cover transition duration-300 group-hover:scale-105"
+                  />
+                </div>
+                <span
+                  className={cn(
+                    "w-full truncate text-[11px] font-semibold transition",
+                    active ? "font-extrabold text-mango-800" : "text-orchard-900/75"
+                  )}
+                >
+                  {tile.id === "all" ? tile.label : translateVariety(tile.id)}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      {/* Featured Marketplace Lots */}
-      <section className="border-y border-orchard-100 bg-orchard-50/50 py-16">
-        <div className="container-app">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-orchard-600">
-                Fresh Arrivals · Demo Catalogue
-              </p>
-              <h2 className="mt-1.5 text-3xl font-extrabold tracking-tight text-orchard-900">
-                {t.hero.featuredTitle}
-              </h2>
-            </div>
-            <Link href="/marketplace" className="btn-secondary">
-              Browse Full Catalogue
-              <ArrowRight className="h-4 w-4" />
-            </Link>
+      {/* Quick Access Banner to the Dedicated 6-Feature Smart Hub Dashboard */}
+      <section className="container-app pt-4">
+        <Link
+          href="/features"
+          className="group flex flex-col items-start justify-between gap-3 rounded-2xl border border-mango-200/90 bg-gradient-to-r from-mango-50 via-white to-orchard-50 px-5 py-4 transition hover:border-mango-400 hover:shadow-soft sm:flex-row sm:items-center"
+        >
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-mango-800">
+              All 6 Smart Features in One Dashboard
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-orchard-950">
+              Leaf Scanner · Spray Calendar · Profit Calculator · Box Plans · Price Alerts · Bulk Quotes
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-orchard-700 px-4 py-2 text-xs font-extrabold text-white transition group-hover:bg-orchard-800 whitespace-nowrap">
+            Open Smart Hub
+            <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </Link>
+      </section>
+
+      {/* Section 3: High-Density Quick-Order Product Grid */}
+      <section className="container-app py-6">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-display text-lg font-extrabold text-orchard-900 sm:text-xl">
+              {selectedVariety === "all"
+                ? "Fresh Harvests Ready to Dispatch"
+                : `${translateVariety(selectedVariety)} Lots`}
+            </h2>
+            <p className="text-xs text-orchard-900/55">
+              {activeListings.length} lot(s) · Tap ADD to build your basket
+              instantly
+            </p>
           </div>
 
-          <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {activeListings.map((listing) => (
-              <ProductCard key={listing.id} listing={listing} />
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {(
+              [
+                ["all", "All"],
+                ["organic", "Organic"],
+                ["gi", "GI Tagged"],
+                ["export", "Export A+"],
+                ["value", "Under ₹200"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setQuickFilter(id)}
+                className={cn(
+                  "shrink-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition active:scale-95 whitespace-nowrap",
+                  quickFilter === id
+                    ? "border-mango-500 bg-gradient-to-r from-mango-400 to-saffron-500 font-bold text-orchard-950 shadow-sm"
+                    : "border-mango-200 bg-white text-orchard-900 hover:bg-mango-50"
+                )}
+              >
+                {label}
+              </button>
             ))}
           </div>
         </div>
-      </section>
 
-      {/* Verified Farmers & Sellers */}
-      <section className="container-app py-16">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-orchard-600">
-              Direct From Source
+        {activeListings.length === 0 ? (
+          <div className="mt-4 rounded-2xl border border-orchard-100 bg-white p-10 text-center">
+            <p className="text-sm font-bold text-orchard-900">
+              No mango lots match your current filter.
             </p>
-            <h2 className="mt-1.5 text-3xl font-extrabold tracking-tight text-orchard-900">
-              Meet Verified Orchards & Exporters
-            </h2>
-          </div>
-          <Link
-            href="/sellers"
-            className="inline-flex items-center gap-1.5 text-sm font-bold text-orchard-700 hover:text-orchard-900"
-          >
-            All growers & sellers <ArrowRight className="h-4 w-4" />
-          </Link>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-          {topSellers.map((seller) => (
-            <Link
-              key={seller.id}
-              href={`/sellers/${seller.id}`}
-              className="group card overflow-hidden transition hover:-translate-y-0.5 hover:border-orchard-300 hover:shadow-card"
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedVariety("all");
+                setQuickFilter("all");
+                setSearchTerm("");
+              }}
+              className="btn-secondary mt-3 text-xs"
             >
-              <div className="relative h-48 overflow-hidden bg-orchard-100">
-                <img
-                  src={seller.image}
-                  alt={seller.farmOrBusiness}
-                  className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
-                />
-                <Badge
-                  tone="green"
-                  className="absolute left-3 top-3 bg-white/95 text-orchard-800 border-orchard-200"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-orchard-600" />
-                  Verified {seller.type}
-                </Badge>
-              </div>
-              <div className="p-5">
-                <h3 className="text-lg font-bold text-orchard-900 group-hover:text-orchard-700">
-                  {seller.farmOrBusiness}
-                </h3>
-                <p className="mt-1 flex items-center gap-1 text-xs text-orchard-900/60">
-                  <MapPin className="h-3.5 w-3.5 text-orchard-600" />
-                  {seller.regionLabel}
+              Reset Filters
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+            {activeListings.map((listing) => (
+              <ProductCard key={listing.id} listing={listing} compact />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Section 4: Mandi Benchmark + Verified Orchards & Role Shortcuts */}
+      <section className="container-app pb-10">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          {/* Demo Mandi Prices Table */}
+          <div className="overflow-hidden rounded-2xl border border-orchard-100 bg-white lg:col-span-6">
+            <div className="flex items-center justify-between border-b border-orchard-100 px-5 py-3.5">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-orchard-900">
+                  Mandi Price Board
+                </h2>
+                <p className="text-[11px] text-orchard-900/55">
+                  Demo sample observations · Kept separate from asking prices
                 </p>
-                <p className="mt-3 line-clamp-2 text-sm text-orchard-900/70">{seller.bio}</p>
-                <div className="mt-4 flex items-center justify-between border-t border-orchard-100 pt-3 text-xs">
-                  <span className="flex items-center gap-1 font-bold text-orchard-900">
-                    <Star className="h-3.5 w-3.5 fill-mango-400 text-mango-400" />
-                    {seller.rating} ({seller.reviewCount})
-                  </span>
-                  <span className="font-semibold text-orchard-700">
-                    {seller.completedOrders}+ orders
-                  </span>
-                </div>
               </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Role Workspaces */}
-      <section className="bg-orchard-900 py-16 text-white">
-        <div className="container-app">
-          <div className="max-w-2xl">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-mango-300">
-              One Connected Supply Chain
-            </p>
-            <h2 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">
-              Dedicated dashboards for every participant
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-orchard-100/80 sm:text-base">
-              Try every role live in this interactive demo — publish a lot as a farmer, bid or buy
-              as a buyer, fulfill orders as a seller, or moderate KYC and disputes as an admin.
-            </p>
-          </div>
-
-          <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {ROLES.map((r) => {
-              const Icon = r.icon;
-              return (
-                <Link
-                  key={r.title}
-                  href={r.href}
-                  className="group flex flex-col rounded-2xl border border-white/10 bg-white/5 p-6 transition hover:border-mango-400/50 hover:bg-white/10"
-                >
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-mango-400/20 text-mango-300">
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <h3 className="mt-4 text-lg font-bold">{r.title}</h3>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-orchard-100/75">
-                    {r.desc}
-                  </p>
-                  <span className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-mango-300 group-hover:gap-2.5 transition-all">
-                    {r.cta} <ArrowRight className="h-3.5 w-3.5" />
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* Core Pillars */}
-      <section className="container-app py-16">
-        <div className="text-center">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-orchard-600">
-            Why Mango Market
-          </p>
-          <h2 className="mt-2 text-3xl font-extrabold tracking-tight text-orchard-900">
-            Built for trust across every harvest
-          </h2>
-        </div>
-
-        <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {PILLARS.map((p) => (
-            <div key={p.num} className="card p-6">
-              <span className="font-display text-2xl font-extrabold text-mango-500">{p.num}</span>
-              <h3 className="mt-3 text-base font-bold text-orchard-900">{p.title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-orchard-900/65">{p.desc}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* Bottom CTA */}
-        <div className="mt-14 overflow-hidden rounded-3xl bg-gradient-to-r from-mango-300 via-mango-400 to-amber-400 p-8 shadow-mango sm:p-12">
-          <div className="flex flex-col items-start justify-between gap-6 lg:flex-row lg:items-center">
-            <div className="max-w-xl">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-orchard-950/10 px-3 py-1 text-xs font-bold text-orchard-950">
-                <Leaf className="h-3.5 w-3.5" />
-                Ready for Direct Trade
-              </div>
-              <h2 className="mt-3 text-2xl font-extrabold text-orchard-950 sm:text-3xl">
-                Ready to source your next mango consignment?
-              </h2>
-              <p className="mt-2 text-sm font-medium text-orchard-950/75">
-                Filter by variety, grade, organic status, or state — or request custom bulk quotes
-                directly from verified orchards.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/marketplace" className="btn-primary px-6 py-3">
-                Shop Catalogue
-              </Link>
               <Link
                 href="/market-prices"
-                className="inline-flex items-center gap-2 rounded-xl border border-orchard-900/20 bg-white/90 px-6 py-3 text-sm font-bold text-orchard-900 transition hover:bg-white"
+                className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
               >
-                <Truck className="h-4 w-4" />
-                View Mandi Board
+                Full board →
               </Link>
+            </div>
+            <div className="divide-y divide-orchard-50">
+              {marketPrices.slice(0, 5).map((mp) => {
+                const diff = Math.round(
+                  (mp.modalPricePerQuintal - mp.previousModalPerQuintal) / 100
+                );
+                const up = diff >= 0;
+                return (
+                  <div
+                    key={mp.id}
+                    className="flex items-center justify-between gap-3 px-5 py-3 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-bold text-orchard-900">
+                        {mp.variety}
+                      </p>
+                      <p className="truncate text-[11px] text-orchard-900/55">
+                        {mp.market} · {mp.state}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 text-right tabular-nums">
+                      <span className="font-display text-sm font-extrabold text-orchard-900">
+                        {formatINR(Math.round(mp.modalPricePerQuintal / 100))}/kg
+                      </span>
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-0.5 text-[11px] font-bold",
+                          up ? "text-orchard-700" : "text-red-600"
+                        )}
+                      >
+                        {up ? (
+                          <TrendingUp className="h-3 w-3" />
+                        ) : (
+                          <TrendingDown className="h-3 w-3" />
+                        )}
+                        {up ? `+₹${diff}` : `-₹${Math.abs(diff)}`}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Verified Growers + Workspace Quick Links */}
+          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-orchard-100 bg-white p-5 lg:col-span-6">
+            <div>
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-base font-extrabold text-orchard-900">
+                  Verified Orchards & Hubs
+                </h2>
+                <Link
+                  href="/sellers"
+                  className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
+                >
+                  All growers →
+                </Link>
+              </div>
+              <div className="mt-3 divide-y divide-orchard-50">
+                {topSellers.map((seller) => (
+                  <Link
+                    key={seller.id}
+                    href={`/sellers/${seller.id}`}
+                    className="flex items-center gap-3 py-2.5 transition hover:bg-orchard-50/50"
+                  >
+                    <img
+                      src={seller.image}
+                      alt={seller.farmOrBusiness}
+                      referrerPolicy="no-referrer"
+                      className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-xs font-bold text-orchard-900">
+                        {seller.farmOrBusiness}
+                      </p>
+                      <p className="truncate text-[11px] text-orchard-900/55">
+                        {seller.regionLabel} · {seller.specialties.join(", ")}
+                      </p>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-orchard-900 tabular-nums">
+                      <Star className="h-3.5 w-3.5 fill-mango-400 text-mango-400" />
+                      {seller.rating}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-orchard-100 pt-4 sm:grid-cols-4">
+              {[
+                { label: "Buyer", href: "/dashboard/buyer", icon: ShoppingBag },
+                { label: "Farmer", href: "/dashboard/farmer", icon: Sprout },
+                { label: "Seller", href: "/dashboard/seller", icon: Store },
+                { label: "Admin", href: "/dashboard/admin", icon: ShieldCheck },
+              ].map((ws) => {
+                const Icon = ws.icon;
+                return (
+                  <Link
+                    key={ws.label}
+                    href={ws.href}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-orchard-100 bg-orchard-50/60 py-2.5 text-xs font-bold text-orchard-900 transition hover:border-orchard-300 hover:bg-orchard-100"
+                  >
+                    <Icon className="h-3.5 w-3.5 text-orchard-700" />
+                    {ws.label}
+                  </Link>
+                );
+              })}
             </div>
           </div>
         </div>

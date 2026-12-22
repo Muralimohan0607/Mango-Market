@@ -18,9 +18,10 @@ import { useStore } from "@/lib/store";
 import { INDIAN_STATES, MANGO_VARIETIES } from "@/lib/demo-data";
 import type { MangoGrade } from "@/lib/types";
 import { DashboardShell } from "@/components/layout/DashboardShell";
+import { FarmerMandiTrends } from "@/components/market/FarmerMandiTrends";
 import { StatCard } from "@/components/ui/StatCard";
 import { Badge } from "@/components/ui/Badge";
-import { cn, formatINR } from "@/lib/utils";
+import { formatINR } from "@/lib/utils";
 
 const IMAGE_CHOICES = [
   { label: "Alphonso Crate", value: "/images/alphonso.jpg" },
@@ -110,10 +111,33 @@ export default function FarmerDashboardPage() {
       title="Farmer Orchard Console"
       subtitle="Publish fresh harvests, adjust stock live, and negotiate bulk buyer bids."
       actions={
-        <button type="button" onClick={() => setFormOpen(true)} className="btn-mango text-xs">
-          <Plus className="h-4 w-4" />
-          Publish New Harvest Lot
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/tools"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <IndianRupee className="h-4 w-4 text-mango-300" />
+            Profit Calculator
+          </Link>
+          <Link
+            href="/crop-care#calendar"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <Sprout className="h-4 w-4 text-mango-300" />
+            Care Calendar
+          </Link>
+          <Link
+            href="/crop-care"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <Sprout className="h-4 w-4 text-mango-300" />
+            Crop Care &amp; Liquids
+          </Link>
+          <button type="button" onClick={() => setFormOpen(true)} className="btn-mango text-xs">
+            <Plus className="h-4 w-4" />
+            Publish New Harvest Lot
+          </button>
+        </div>
       }
     >
       {/* KPIs */}
@@ -522,28 +546,17 @@ export default function FarmerDashboardPage() {
         </section>
 
         <section className="card p-5 xl:col-span-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-orchard-900">Mandi Reference</h2>
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-orchard-900">Mandi Rises &amp; Drops</h2>
+              <p className="text-xs text-orchard-900/55">
+                Compare orchard asking rates against sample mandi movement.
+              </p>
+            </div>
             <Badge tone="yellow">Demo Sample</Badge>
           </div>
-          <p className="mt-1 text-xs text-orchard-900/55">
-            Compare orchard asking rates against sample mandi modal observations.
-          </p>
-          <div className="mt-4 space-y-2.5">
-            {marketPrices.slice(0, 4).map((mp) => (
-              <div
-                key={mp.id}
-                className="flex items-center justify-between rounded-xl border border-orchard-100 px-3.5 py-2.5 text-xs"
-              >
-                <div>
-                  <p className="font-bold text-orchard-900">{mp.market}</p>
-                  <p className="text-orchard-900/55">{mp.variety}</p>
-                </div>
-                <span className={cn("font-extrabold text-orchard-800")}>
-                  ₹{Math.round(mp.modalPricePerQuintal / 100)}/kg
-                </span>
-              </div>
-            ))}
+          <div className="mt-4">
+            <FarmerMandiTrends compact records={marketPrices} unit="kg" />
           </div>
           <Link href="/market-prices" className="btn-secondary mt-4 w-full text-xs">
             Open Full Mandi Board

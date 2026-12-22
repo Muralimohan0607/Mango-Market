@@ -1,0 +1,17 @@
+{
+  "name": "mango-market-workspace",
+  "private": true,
+  "workspaces": [
+    "mango-market/apps/web"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@mango-market/web",
+    "build": "npm run build --workspace=@mango-market/web",
+    "start": "npm run start --workspace=@mango-market/web",
+    "lint": "npm run lint --workspace=@mango-market/web",
+    "typecheck": "npm run typecheck --workspace=@mango-market/web"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0"
+  }
+}

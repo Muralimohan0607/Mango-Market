@@ -8,7 +8,6 @@ import {
   Database,
   Lock,
   LogIn,
-  ServerCrash,
   UserPlus,
 } from "lucide-react";
 import {
@@ -18,11 +17,65 @@ import {
   setStoredTokens,
 } from "@/lib/api-client";
 import { useStore } from "@/lib/store";
+import { MangoAmbientLayer } from "@/components/theme/MangoMotion";
 import type { UserRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type AuthMode = "login" | "register";
 type RegisterRole = "buyer" | "farmer" | "seller" | "wholesaler";
+
+interface LocalAccount {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  passwordSalt: string;
+  passwordHash: string;
+  role: UserRole;
+  businessName?: string;
+  state?: string;
+  district?: string;
+  createdAt: string;
+}
+
+const LOCAL_ACCOUNTS_KEY = "mm_demo_accounts_v1";
+
+function toAppRole(r: RegisterRole): UserRole {
+  return r === "wholesaler" ? "seller" : r;
+}
+
+function readLocalAccounts(): LocalAccount[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as LocalAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalAccounts(accounts: LocalAccount[]): void {
+  if (typeof window === "undefined") return;
+  window.localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+}
+
+async function hashPassword(password: string, salt: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${salt}:${password}`);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function createSalt(): string {
+  const buf = new Uint8Array(16);
+  crypto.getRandomValues(buf);
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 
 export default function AuthPage() {
   const router = useRouter();
@@ -61,51 +114,141 @@ export default function AuthPage() {
       });
   }, []);
 
+  function handleQuickDemoRole(targetRole: UserRole) {
+    setRole(targetRole);
+    router.push(`/dashboard/${targetRole}`);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!email.trim() || !password) {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail || !password) {
       setError("Please enter your email and password.");
-      return;
-    }
-    if (apiStatus !== "online") {
-      setError(
-        "FastAPI backend is not reachable. Configure NEXT_PUBLIC_API_URL in apps/web/.env.local and start uvicorn on port 8000, or continue exploring in Demo Mode."
-      );
       return;
     }
 
     setSubmitting(true);
     try {
-      const result =
-        mode === "login"
-          ? await mangoApi.login({ email: email.trim(), password })
-          : await mangoApi.register({
-              full_name: fullName.trim(),
-              phone: phone.trim(),
-              email: email.trim(),
-              password,
-              role,
-              business_name: businessName.trim() || undefined,
-              state: state.trim() || undefined,
-              district: district.trim() || undefined,
-            });
+      if (apiStatus === "online") {
+        const result =
+          mode === "login"
+            ? await mangoApi.login({ email: normalizedEmail, password })
+            : await mangoApi.register({
+                full_name: fullName.trim(),
+                phone: phone.trim(),
+                email: normalizedEmail,
+                password,
+                role,
+                business_name: businessName.trim() || undefined,
+                state: state.trim() || undefined,
+                district: district.trim() || undefined,
+              });
 
-      setStoredTokens(result.access_token, result.refresh_token);
-      const primaryRole = (result.user.roles[0] ?? "buyer") as UserRole;
+        setStoredTokens(result.access_token, result.refresh_token);
+        const primaryRole = (result.user.roles[0] ?? "buyer") as UserRole;
+        const safeRole: UserRole = ["buyer", "farmer", "seller", "admin"].includes(primaryRole)
+          ? primaryRole
+          : "buyer";
+        updateUserProfile({
+          id: result.user.id,
+          fullName: result.user.full_name,
+          email: result.user.email ?? normalizedEmail,
+          phone: result.user.phone,
+          role: safeRole,
+        });
+        pushToast({
+          title: mode === "login" ? "Signed in" : "Account created!",
+          description: `Welcome, ${result.user.full_name}`,
+          variant: "success",
+        });
+        router.push(`/dashboard/${safeRole}`);
+        return;
+      }
+
+      // Local Mode fallback (persists account securely in this browser when no external FastAPI server is connected)
+      const accounts = readLocalAccounts();
+
+      if (mode === "register") {
+        if (!fullName.trim() || !phone.trim()) {
+          setError("Please enter your full name and phone number.");
+          return;
+        }
+        if (password.length < 8) {
+          setError("Password must be at least 8 characters long.");
+          return;
+        }
+        const exists = accounts.some((a) => a.email === normalizedEmail);
+        if (exists) {
+          setError("An account with this email already exists in this browser. Switch to Sign In.");
+          return;
+        }
+
+        const salt = createSalt();
+        const passwordHash = await hashPassword(password, salt);
+        const appRole = toAppRole(role);
+        const newAccount: LocalAccount = {
+          id: `local-${crypto.randomUUID()}`,
+          fullName: fullName.trim(),
+          phone: phone.trim(),
+          email: normalizedEmail,
+          passwordSalt: salt,
+          passwordHash,
+          role: appRole,
+          businessName: businessName.trim() || undefined,
+          state: state.trim() || undefined,
+          district: district.trim() || undefined,
+          createdAt: new Date().toISOString(),
+        };
+        saveLocalAccounts([newAccount, ...accounts]);
+        updateUserProfile({
+          id: newAccount.id,
+          fullName: newAccount.fullName,
+          email: newAccount.email,
+          phone: newAccount.phone,
+          role: newAccount.role,
+          ...(newAccount.businessName ? { businessName: newAccount.businessName } : {}),
+          ...(newAccount.state ? { state: newAccount.state } : {}),
+          ...(newAccount.district ? { district: newAccount.district } : {}),
+        });
+        pushToast({
+          title: "Account created!",
+          description: `Welcome to Mango Market, ${newAccount.fullName}.`,
+          variant: "success",
+        });
+        router.push(`/dashboard/${appRole}`);
+        return;
+      }
+
+      // Local Sign In
+      const account = accounts.find((a) => a.email === normalizedEmail);
+      if (!account) {
+        setError(
+          "No account found for this email in this browser. Create an account in Register, or pick a demo role on the left."
+        );
+        return;
+      }
+      const computed = await hashPassword(password, account.passwordSalt);
+      if (computed !== account.passwordHash) {
+        setError("Incorrect password. Please try again.");
+        return;
+      }
       updateUserProfile({
-        id: result.user.id,
-        fullName: result.user.full_name,
-        email: result.user.email ?? email,
-        phone: result.user.phone,
-        role: ["buyer", "farmer", "seller", "admin"].includes(primaryRole) ? primaryRole : "buyer",
+        id: account.id,
+        fullName: account.fullName,
+        email: account.email,
+        phone: account.phone,
+        role: account.role,
+        ...(account.businessName ? { businessName: account.businessName } : {}),
+        ...(account.state ? { state: account.state } : {}),
+        ...(account.district ? { district: account.district } : {}),
       });
       pushToast({
-        title: mode === "login" ? "Signed in to FastAPI" : "Account created!",
-        description: `Welcome, ${result.user.full_name}`,
+        title: "Signed in",
+        description: `Welcome back, ${account.fullName}.`,
         variant: "success",
       });
-      router.push(`/dashboard/${["buyer", "farmer", "seller", "admin"].includes(primaryRole) ? primaryRole : "buyer"}`);
+      router.push(`/dashboard/${account.role}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Authentication failed.");
     } finally {
@@ -117,57 +260,67 @@ export default function AuthPage() {
     <div className="container-app py-12">
       <div className="mx-auto grid max-w-4xl grid-cols-1 gap-8 lg:grid-cols-12">
         {/* Left info card */}
-        <div className="flex flex-col justify-between rounded-3xl bg-gradient-to-br from-orchard-950 via-orchard-900 to-orchard-800 p-8 text-white lg:col-span-5">
-          <div>
+        <div className="bg-mango-sunset relative flex flex-col justify-between overflow-hidden rounded-3xl p-8 text-white lg:col-span-5">
+          <MangoAmbientLayer variant="subtle" />
+          <div className="relative z-10">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-mango-400/20 px-3 py-1 text-xs font-bold text-mango-300">
               <Lock className="h-3.5 w-3.5" />
-              JWT + Argon2id Auth
+              {apiStatus === "online" ? "JWT + Argon2id Auth" : "Local Demo Auth"}
             </span>
             <h1 className="mt-4 text-3xl font-extrabold leading-tight">
               Sign in to Mango Market
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-orchard-100/80">
-              Connects to the Python FastAPI + PostgreSQL backend with role-based access for
-              farmers, buyers, sellers, wholesalers, and admins.
+              {apiStatus === "online"
+                ? "Connected to the FastAPI + PostgreSQL backend with role-based access for farmers, buyers, sellers, and admins."
+                : "Create an account or sign in locally in your browser to explore buyer, farmer, seller, and admin workspaces."}
             </p>
           </div>
 
-          <div className="mt-8 rounded-2xl border border-white/15 bg-white/10 p-4 text-xs">
-            <p className="flex items-center gap-2 font-bold text-mango-300">
-              <Database className="h-4 w-4" />
-              Backend Connection Status
-            </p>
-            {apiStatus === "checking" && (
-              <p className="mt-1.5 text-orchard-100">Checking FastAPI health endpoint…</p>
-            )}
-            {apiStatus === "online" && (
-              <p className="mt-1.5 flex items-center gap-1.5 text-orchard-100">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                API Online · DB: <strong>{dbStatus}</strong>
+          <div className="relative z-10 mt-8 space-y-3">
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-4 text-xs">
+              <p className="flex items-center gap-2 font-bold text-mango-300">
+                <Database className="h-4 w-4" />
+                Connection Mode
               </p>
-            )}
-            {(apiStatus === "offline" || apiStatus === "unconfigured") && (
-              <div className="mt-1.5 space-y-1 text-orchard-100/85">
-                <p className="flex items-center gap-1.5 text-mango-200">
-                  <ServerCrash className="h-4 w-4" />
-                  {apiStatus === "unconfigured"
-                    ? "NEXT_PUBLIC_API_URL not set (demo mode active)"
-                    : "FastAPI unreachable at NEXT_PUBLIC_API_URL"}
+              {apiStatus === "checking" && (
+                <p className="mt-1.5 text-orchard-100">Checking backend connection…</p>
+              )}
+              {apiStatus === "online" && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-orchard-100">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                  API Online · DB: <strong>{dbStatus}</strong>
                 </p>
-                <p className="text-[11px] opacity-80">
-                  You can still explore all features in{" "}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRole("buyer");
-                      router.push("/dashboard/buyer");
-                    }}
-                    className="font-bold underline"
-                  >
-                    Interactive Demo Mode
-                  </button>
-                  .
-                </p>
+              )}
+              {(apiStatus === "offline" || apiStatus === "unconfigured") && (
+                <div className="mt-1.5 space-y-1 text-orchard-100/90">
+                  <p className="flex items-center gap-1.5 font-medium text-emerald-200">
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                    Local browser mode active
+                  </p>
+                  <p className="text-[11px] opacity-80">
+                    Accounts you create here are saved in this browser with hashed passwords so you
+                    can sign in right away without an external API server.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {apiStatus !== "online" && (
+              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 text-xs">
+                <p className="mb-2 font-bold text-mango-200">Quick demo sign-in</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["buyer", "farmer", "seller", "admin"] as UserRole[]).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => handleQuickDemoRole(r)}
+                      className="rounded-xl border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-semibold capitalize text-white transition hover:bg-white/20"
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -311,7 +464,9 @@ export default function AuthPage() {
               {submitting
                 ? "Please wait…"
                 : mode === "login"
-                ? "Sign In with FastAPI"
+                ? apiStatus === "online"
+                  ? "Sign In with FastAPI"
+                  : "Sign In"
                 : "Create Account"}
             </button>
           </form>

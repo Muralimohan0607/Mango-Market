@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   MapPin,
   Package,
+  Printer,
+  RotateCcw,
   Truck,
   X,
   XCircle,
@@ -27,12 +29,14 @@ import type { OrderStatus } from "@/lib/types";
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const { orders, disputes, cancelOrder, updateOrderStatus, raiseDispute } = useStore();
+  const { orders, disputes, cancelOrder, updateOrderStatus, raiseDispute, recordOrderRefund, pushToast } =
+    useStore();
   const order = orders.find((o) => o.id === params.id);
 
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [reason, setReason] = useState("Quality / damage issue");
   const [description, setDescription] = useState("");
+  const [refunding, setRefunding] = useState(false);
 
   if (!order) {
     return (
@@ -67,6 +71,33 @@ export default function OrderDetailPage() {
     raiseDispute({ orderId: order!.id, reason, description });
     setDescription("");
     setDisputeOpen(false);
+  }
+
+  async function handleInitiateRefund() {
+    if (!order?.razorpayPaymentId || refunding) return;
+    setRefunding(true);
+    try {
+      const res = await fetch("/api/payments/razorpay/refund", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          paymentId: order.razorpayPaymentId,
+          orderNumber: order.orderNumber,
+          amountInr: order.amountPaidNow ?? order.totalAmount,
+          reason: "Order cancelled prior to dispatch",
+        }),
+      });
+      const data = (await res.json()) as { refundId?: string; error?: string };
+      if (!res.ok || !data.refundId) {
+        pushToast({ title: data.error ?? "Refund could not be started", variant: "error" });
+        return;
+      }
+      recordOrderRefund(order.id, data.refundId);
+    } catch {
+      pushToast({ title: "Network error initiating refund", variant: "error" });
+    } finally {
+      setRefunding(false);
+    }
   }
 
   return (
@@ -120,11 +151,32 @@ export default function OrderDetailPage() {
               Cancel Order
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="btn-secondary text-xs print:hidden"
+          >
+            <Printer className="h-4 w-4" />
+            Print Receipt / Invoice
+          </button>
+          {order.status === "cancelled" &&
+            order.paymentStatus === "refund_initiated" &&
+            order.razorpayPaymentId && (
+              <button
+                type="button"
+                disabled={refunding}
+                onClick={() => void handleInitiateRefund()}
+                className="btn-mango text-xs print:hidden"
+              >
+                <RotateCcw className="h-4 w-4" />
+                {refunding ? "Processing Refund…" : "Process Razorpay Refund"}
+              </button>
+            )}
           {order.status !== "cancelled" && (
             <button
               type="button"
               onClick={() => setDisputeOpen(true)}
-              className="btn-secondary text-xs"
+              className="btn-secondary text-xs print:hidden"
             >
               <AlertTriangle className="h-4 w-4 text-mango-600" />
               Report Issue
@@ -220,21 +272,23 @@ export default function OrderDetailPage() {
                 <div key={item.listingId} className="flex items-center gap-3 pt-3 first:pt-0">
                   <img
                     src={item.image}
-                    alt=""
-                    className="h-14 w-16 rounded-lg object-cover"
+                    alt={item.title}
+                    className="h-14 w-16 shrink-0 rounded-lg object-cover"
                   />
                   <div className="min-w-0 flex-1">
                     <Link
-                      href={`/listings/${item.listingId}`}
-                      className="truncate text-sm font-bold text-orchard-900 hover:underline"
+                      href={item.unitLabel ? "/crop-care#liquids" : `/listings/${item.listingId}`}
+                      title={item.title}
+                      className="block truncate text-sm font-bold text-orchard-900 hover:underline"
                     >
                       {item.title}
                     </Link>
-                    <p className="text-xs text-orchard-900/60">
-                      {item.quantityKg} kg × {formatINR(item.unitPrice)} · {item.grade}
+                    <p className="truncate text-xs text-orchard-900/60 tabular-nums">
+                      {item.quantityKg} {item.unitLabel ? `${item.unitLabel}(s)` : "kg"} ×{" "}
+                      {formatINR(item.unitPrice)} · {item.unitLabel ? "Crop Care" : item.grade}
                     </p>
                   </div>
-                  <span className="text-sm font-bold text-orchard-900">
+                  <span className="shrink-0 whitespace-nowrap text-sm font-bold text-orchard-900 tabular-nums">
                     {formatINR(item.lineTotal)}
                   </span>
                 </div>
@@ -275,8 +329,53 @@ export default function OrderDetailPage() {
             </p>
             <p className="mt-2 text-xs text-orchard-900/70">
               <strong className="text-orchard-900">Payment:</strong> {order.paymentMethod} (
-              {order.paymentStatus.replace("_", " ")})
+              {order.paymentStatus.replace(/_/g, " ")})
             </p>
+            {order.escrowStatus && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Escrow Status:</strong>{" "}
+                <span className="capitalize font-semibold text-orchard-800">
+                  {order.escrowStatus}
+                </span>
+              </p>
+            )}
+            {order.paymentPlan === "advance_20" && (
+              <p className="mt-1.5 text-xs text-orchard-900/70 tabular-nums">
+                <strong className="text-orchard-900">Advance Paid:</strong>{" "}
+                {formatINR(order.amountPaidNow ?? 0)} · Balance due:{" "}
+                {formatINR(order.balanceDue ?? 0)}
+              </p>
+            )}
+            {order.gstin && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Buyer GSTIN:</strong>{" "}
+                <span className="font-mono">{order.gstin}</span>
+              </p>
+            )}
+            {order.bankReference && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Bank UTR:</strong>{" "}
+                <span className="font-mono">{order.bankReference}</span>
+              </p>
+            )}
+            {order.razorpayOrderId && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Razorpay Order:</strong>{" "}
+                <span className="font-mono">{order.razorpayOrderId}</span>
+              </p>
+            )}
+            {order.razorpayPaymentId && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Payment Ref:</strong>{" "}
+                <span className="font-mono">{order.razorpayPaymentId}</span>
+              </p>
+            )}
+            {order.razorpayRefundId && (
+              <p className="mt-1.5 text-xs text-orchard-900/70">
+                <strong className="text-orchard-900">Refund Ref:</strong>{" "}
+                <span className="font-mono">{order.razorpayRefundId}</span>
+              </p>
+            )}
           </div>
 
           {orderDisputes.length > 0 && (

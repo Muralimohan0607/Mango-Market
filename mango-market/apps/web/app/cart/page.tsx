@@ -16,8 +16,19 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { formatINR } from "@/lib/utils";
 
 export default function CartPage() {
-  const { cart, listings, sellers, updateCartQty, removeFromCart, clearCart, pushToast } =
-    useStore();
+  const {
+    cart,
+    treatmentCart,
+    treatmentLiquids,
+    listings,
+    sellers,
+    updateCartQty,
+    removeFromCart,
+    updateTreatmentCartQty,
+    removeTreatmentFromCart,
+    clearCart,
+    pushToast,
+  } = useStore();
   const [promo, setPromo] = useState("");
   const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
 
@@ -42,11 +53,42 @@ export default function CartPage() {
     groups.set(key, [...(groups.get(key) ?? []), row]);
   }
 
-  const subtotal = enriched.reduce((s, r) => s + r.listing.pricePerKg * r.quantityKg, 0);
-  const shipping = Array.from(groups.values()).reduce((fee, g) => {
+  const enrichedTreatments = treatmentCart
+    .map((item) => {
+      const product = treatmentLiquids.find((p) => p.id === item.productId);
+      return product ? { ...item, product } : null;
+    })
+    .filter(Boolean) as {
+    productId: string;
+    quantity: number;
+    product: (typeof treatmentLiquids)[number];
+  }[];
+
+  const treatmentGroups = new Map<string, typeof enrichedTreatments>();
+  for (const row of enrichedTreatments) {
+    const key = row.product.sellerName;
+    treatmentGroups.set(key, [...(treatmentGroups.get(key) ?? []), row]);
+  }
+
+  const totalItems = enriched.length + enrichedTreatments.length;
+  const totalGroups = groups.size + treatmentGroups.size;
+
+  const mangoSubtotal = enriched.reduce((s, r) => s + r.listing.pricePerKg * r.quantityKg, 0);
+  const treatmentSubtotal = enrichedTreatments.reduce(
+    (s, r) => s + r.product.pricePerUnit * r.quantity,
+    0
+  );
+  const subtotal = mangoSubtotal + treatmentSubtotal;
+
+  const mangoShipping = Array.from(groups.values()).reduce((fee, g) => {
     const gSub = g.reduce((s, r) => s + r.listing.pricePerKg * r.quantityKg, 0);
     return fee + (gSub >= 10000 ? 0 : 350);
   }, 0);
+  const treatmentShipping = Array.from(treatmentGroups.values()).reduce((fee, g) => {
+    const gSub = g.reduce((s, r) => s + r.product.pricePerUnit * r.quantity, 0);
+    return fee + (gSub >= 2500 ? 0 : 120);
+  }, 0);
+  const shipping = mangoShipping + treatmentShipping;
   const discount = appliedPromo === "MANGO10" ? Math.round(subtotal * 0.1) : 0;
   const total = Math.max(0, subtotal + shipping - discount);
 
@@ -60,7 +102,7 @@ export default function CartPage() {
     }
   }
 
-  if (enriched.length === 0) {
+  if (totalItems === 0) {
     return (
       <div className="container-app py-16">
         <EmptyState
@@ -80,7 +122,7 @@ export default function CartPage() {
         <div>
           <h1 className="text-3xl font-extrabold text-orchard-900">Shopping Cart</h1>
           <p className="mt-1 text-sm text-orchard-900/65">
-            {enriched.length} lot(s) grouped across {groups.size} seller fulfilment shipment(s).
+            {totalItems} item(s) grouped across {totalGroups} seller fulfilment shipment(s).
           </p>
         </div>
         <button type="button" onClick={clearCart} className="btn-ghost text-red-600 hover:bg-red-50">
@@ -179,6 +221,93 @@ export default function CartPage() {
               </div>
             );
           })}
+
+          {Array.from(treatmentGroups.entries()).map(([sellerName, rows]) => {
+            const gSub = rows.reduce((s, r) => s + r.product.pricePerUnit * r.quantity, 0);
+            return (
+              <div key={sellerName} className="card overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-mango-100 bg-mango-50/70 px-5 py-3 text-xs">
+                  <Link
+                    href="/crop-care#liquids"
+                    className="inline-flex items-center gap-1.5 font-bold text-orchard-900 hover:underline"
+                  >
+                    <Store className="h-4 w-4 text-mango-700" />
+                    {sellerName} · Crop Care Liquids
+                  </Link>
+                  <span className="font-semibold text-mango-900">
+                    {gSub >= 2500 ? "Free agri-parcel shipping" : "Shipping ₹120 (free ≥ ₹2,500)"}
+                  </span>
+                </div>
+
+                <div className="divide-y divide-orchard-100">
+                  {rows.map(({ product, quantity }) => (
+                    <div
+                      key={product.id}
+                      className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center"
+                    >
+                      <img
+                        src={product.image}
+                        alt={product.name}
+                        referrerPolicy="no-referrer"
+                        className="h-24 w-28 shrink-0 rounded-xl bg-mango-50 object-cover"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          href="/crop-care#liquids"
+                          className="font-bold text-orchard-900 hover:text-orchard-700"
+                        >
+                          {product.name}
+                        </Link>
+                        <p className="mt-0.5 text-xs text-orchard-900/60">
+                          {product.packSizeLabel} · {product.activeIngredient}
+                        </p>
+
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                          <div className="inline-flex items-center rounded-lg border border-orchard-200 bg-white">
+                            <button
+                              type="button"
+                              onClick={() => updateTreatmentCartQty(product.id, quantity - 1)}
+                              className="p-1.5 hover:bg-orchard-50"
+                              aria-label="Decrease quantity"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <span className="px-3 text-xs font-bold text-orchard-900 tabular-nums">
+                              {quantity} {product.unitLabel}(s)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateTreatmentCartQty(product.id, quantity + 1)}
+                              className="p-1.5 hover:bg-orchard-50"
+                              aria-label="Increase quantity"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeTreatmentFromCart(product.id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Remove
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="text-left sm:text-right">
+                        <p className="font-display text-lg font-extrabold text-orchard-900 tabular-nums">
+                          {formatINR(product.pricePerUnit * quantity)}
+                        </p>
+                        <p className="text-[11px] text-orchard-900/50 tabular-nums">
+                          {product.availableUnits} in stock
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* Summary */}
@@ -207,7 +336,7 @@ export default function CartPage() {
                 <span className="font-semibold text-orchard-900">{formatINR(subtotal)}</span>
               </div>
               <div className="flex justify-between text-orchard-900/75">
-                <span>Shipping ({groups.size} group{groups.size > 1 ? "s" : ""})</span>
+                <span>Shipping ({totalGroups} group{totalGroups > 1 ? "s" : ""})</span>
                 <span className="font-semibold text-orchard-900">
                   {shipping === 0 ? "Free" : formatINR(shipping)}
                 </span>

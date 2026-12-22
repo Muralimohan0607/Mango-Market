@@ -118,6 +118,87 @@ export interface CartItem {
   quantityKg: number;
 }
 
+export interface TreatmentCartItem {
+  productId: string;
+  quantity: number;
+}
+
+export type DiseaseCategory = "fungal" | "bacterial" | "pest_linked" | "physiological";
+
+export interface MangoDisease {
+  id: string;
+  name: string;
+  scientificName: string;
+  localHint: string;
+  category: DiseaseCategory;
+  severity: "High" | "Moderate" | "Seasonal";
+  season: string;
+  affectedParts: string;
+  image?: string;
+  accentTone: "amber" | "emerald" | "teal" | "rose";
+  summary: string;
+  symptoms: string[];
+  preventionSteps: string[];
+  organicSolution: string;
+  chemicalSolution: string;
+  spraySchedule: string;
+  preHarvestNote: string;
+  recommendedLiquidIds: string[];
+}
+
+export type TreatmentCategory =
+  | "fungicide"
+  | "organic_bio"
+  | "bactericide"
+  | "immunity_booster"
+  | "adjuvant";
+
+export interface TreatmentLiquidProduct {
+  id: string;
+  name: string;
+  brand: string;
+  type: TreatmentCategory;
+  activeIngredient: string;
+  packSizeLabel: string;
+  packVolumeMl: number;
+  unitLabel: string;
+  pricePerUnit: number;
+  originalPricePerUnit: number;
+  availableUnits: number;
+  minOrderUnits: number;
+  dosageMlPerLitre: number;
+  waterMixGuide: string;
+  preHarvestIntervalDays: number;
+  isOrganic: boolean;
+  rating: number;
+  reviewCount: number;
+  image: string;
+  sellerName: string;
+  region: string;
+  applicationTiming: string;
+  targetDiseaseIds: string[];
+  benefits: string[];
+  safetyNote: string;
+}
+
+export interface OrganicTreatmentSolution {
+  id: string;
+  name: string;
+  tradition: "Vedic Bio-Input" | "Herbal Extract" | "Beneficial Microbe" | "Home Farm Remedy";
+  targetIssues: string;
+  bestStage: string;
+  dilutionRate: string;
+  frequency: string;
+  prepTime: string;
+  image?: string;
+  accentTone: "emerald" | "amber" | "teal";
+  summary: string;
+  ingredients: string[];
+  preparationSteps: string[];
+  sprayTips: string;
+  recommendedLiquidIds: string[];
+}
+
 export interface ShipmentEvent {
   id: string;
   status: OrderStatus;
@@ -136,6 +217,7 @@ export interface OrderItem {
   quantityKg: number;
   unitPrice: number;
   lineTotal: number;
+  unitLabel?: string;
 }
 
 export interface Order {
@@ -151,8 +233,35 @@ export interface Order {
   discount: number;
   totalAmount: number;
   status: OrderStatus;
-  paymentMethod: "UPI (Demo)" | "Bank Transfer (Demo)" | "Card (Demo)" | "Cash on Pickup (Demo)";
-  paymentStatus: "paid_demo" | "pending" | "refunded";
+  paymentMethod:
+    | "Razorpay UPI"
+    | "Razorpay Card"
+    | "Razorpay Net Banking"
+    | "Razorpay Wallet"
+    | "Bank Transfer (NEFT/RTGS)"
+    | "Cash on Pickup (20% Advance)"
+    | "UPI (Demo)"
+    | "Bank Transfer (Demo)"
+    | "Card (Demo)"
+    | "Cash on Pickup (Demo)";
+  paymentStatus:
+    | "paid"
+    | "paid_demo"
+    | "escrow_held"
+    | "partial_advance"
+    | "pending"
+    | "refund_initiated"
+    | "refunded";
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  razorpayRefundId?: string;
+  paymentMode?: "razorpay_live" | "razorpay_sandbox_preview";
+  paymentPlan?: "full" | "advance_20";
+  amountPaidNow?: number;
+  balanceDue?: number;
+  gstin?: string;
+  bankReference?: string;
+  escrowStatus?: "held" | "released" | "refunded";
   shippingAddress: string;
   carrierName: string;
   trackingNote: string;

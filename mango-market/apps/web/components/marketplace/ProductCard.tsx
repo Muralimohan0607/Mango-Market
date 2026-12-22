@@ -1,117 +1,181 @@
 "use client";
 
 import Link from "next/link";
-import { Award, CheckCircle2, Heart, Leaf, MapPin, ShoppingCart, Star } from "lucide-react";
+import { Clock, Heart, Minus, Plus, Star } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
+import { useQuickCommerce } from "@/lib/quick-commerce";
 import type { MangoListing } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/Badge";
 
 export function ProductCard({
   listing,
   layout = "grid",
+  compact = false,
 }: {
   listing: MangoListing;
   layout?: "grid" | "list";
+  compact?: boolean;
 }) {
-  const { sellers, wishlist, toggleWishlist, addToCart } = useStore();
-  const { t, formatCurrency, formatNumber } = useI18n();
+  const { sellers, cart, wishlist, toggleWishlist, addToCart, updateCartQty } =
+    useStore();
+  const { formatCurrency, formatNumber } = useI18n();
+  const { location } = useQuickCommerce();
+
   const seller = sellers.find((s) => s.id === listing.sellerId);
   const saved = wishlist.includes(listing.id);
-  const soldOut = listing.availableQuantityKg <= 0 || listing.status === "sold_out";
-  const stockPct = Math.min(100, Math.round((listing.availableQuantityKg / listing.quantityKg) * 100));
+  const soldOut =
+    listing.availableQuantityKg <= 0 || listing.status === "sold_out";
+
+  const cartItem = cart.find((c) => c.listingId === listing.id);
+  const inCartQty = cartItem?.quantityKg ?? 0;
+  const stepKg = listing.minOrderKg <= 5 ? listing.minOrderKg : 5;
+
+  const discountPct =
+    listing.originalPricePerKg && listing.originalPricePerKg > listing.pricePerKg
+      ? Math.round(
+          ((listing.originalPricePerKg - listing.pricePerKg) /
+            listing.originalPricePerKg) *
+            100
+        )
+      : 0;
+
+  function handleIncrement(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (soldOut) return;
+    if (inCartQty === 0) {
+      addToCart(listing.id, listing.minOrderKg);
+    } else {
+      updateCartQty(listing.id, inCartQty + stepKg);
+    }
+  }
+
+  function handleDecrement(e: React.MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (inCartQty <= listing.minOrderKg) {
+      updateCartQty(listing.id, 0);
+    } else {
+      updateCartQty(listing.id, Math.max(listing.minOrderKg, inCartQty - stepKg));
+    }
+  }
 
   return (
     <article
       className={cn(
-        "group card overflow-hidden transition duration-200 hover:-translate-y-0.5 hover:border-orchard-300 hover:shadow-card",
-        layout === "list" && "flex flex-col sm:flex-row"
+        "group flex flex-col overflow-hidden rounded-2xl border border-mango-200/75 bg-white transition duration-200 hover:-translate-y-1 hover:border-mango-400 hover:shadow-card",
+        layout === "list" && "sm:flex-row"
       )}
     >
-      {/* Image container */}
+      {/* Product Image */}
       <div
         className={cn(
           "relative overflow-hidden bg-orchard-50",
-          layout === "list" ? "aspect-[4/3] sm:w-64 sm:shrink-0" : "aspect-[4/3]"
+          layout === "list"
+            ? "aspect-[4/3] sm:w-56 sm:shrink-0"
+            : compact
+            ? "aspect-square"
+            : "aspect-[4/3]"
         )}
       >
         <Link href={`/listings/${listing.id}`} className="block h-full w-full">
           <img
             src={listing.images[0] ?? "/images/alphonso.jpg"}
             alt={listing.title}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
           />
         </Link>
 
-        {/* Top badges */}
-        <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-          <Badge tone={listing.grade === "Export A+" ? "yellow" : "green"}>{listing.grade}</Badge>
-          {listing.isOrganic && (
-            <Badge tone="green" className="bg-orchard-700 text-white border-orchard-700">
-              <Leaf className="h-3 w-3" />
-              Organic
-            </Badge>
-          )}
-          {listing.giTagged && (
-            <Badge tone="yellow" className="bg-white/95 text-mango-800 border-mango-300">
-              <Award className="h-3 w-3" />
-              GI Tag
-            </Badge>
-          )}
-        </div>
+        {/* Single clean offer tag (only when discounted) */}
+        {discountPct > 0 && !soldOut && (
+          <span className="absolute left-2.5 top-2.5 rounded-md bg-gradient-to-r from-mango-400 to-saffron-500 px-2 py-0.5 text-[10px] font-extrabold tracking-tight text-orchard-950 shadow-sm tabular-nums">
+            {discountPct}% OFF
+          </span>
+        )}
 
-        {/* Wishlist button */}
+        {/* Wishlist toggle */}
         <button
           type="button"
           onClick={() => toggleWishlist(listing.id)}
           aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
           className={cn(
-            "absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-sm transition active:scale-90",
-            saved
-              ? "border-red-200 bg-white text-red-500"
-              : "border-white/70 bg-white/85 text-orchard-900/70 hover:text-red-500"
+            "absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-orchard-900/70 backdrop-blur-sm transition hover:text-red-500 active:scale-90",
+            saved && "text-red-500"
           )}
         >
           <Heart className={cn("h-4 w-4", saved && "fill-current")} />
         </button>
 
         {soldOut && (
-          <div className="absolute inset-0 flex items-center justify-center bg-orchard-950/55 backdrop-blur-[1px]">
-            <span className="rounded-full bg-white px-4 py-1.5 text-xs font-extrabold uppercase tracking-wider text-red-700">
-              Sold Out
+          <div className="absolute inset-0 flex items-center justify-center bg-orchard-950/55">
+            <span className="rounded-md bg-white px-3 py-1 text-[11px] font-bold text-red-700">
+              Out of Stock
             </span>
           </div>
         )}
       </div>
 
-      {/* Body */}
-      <div className="flex flex-1 flex-col p-4 sm:p-5">
-        <div className="flex items-center justify-between gap-2 text-xs text-orchard-900/60">
-          <span className="flex items-center gap-1 truncate font-medium">
-            <MapPin className="h-3.5 w-3.5 shrink-0 text-orchard-600" />
-            {listing.district}, {listing.state}
+      {/* Card Body */}
+      <div
+        className={cn(
+          "flex flex-1 flex-col",
+          compact ? "p-2.5 sm:p-3" : "p-3.5 sm:p-4"
+        )}
+      >
+        {/* Unboxed delivery + rating metadata */}
+        <div className="flex items-center justify-between gap-2 text-[11px] text-orchard-900/55">
+          <span className="inline-flex items-center gap-1 truncate font-medium">
+            <Clock className="h-3 w-3 shrink-0 text-orchard-700" />
+            {location.expressEta}
           </span>
-          <span className="flex shrink-0 items-center gap-1 font-semibold text-orchard-900">
-            <Star className="h-3.5 w-3.5 fill-mango-400 text-mango-400" />
+          <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-orchard-900 tabular-nums">
+            <Star className="h-3 w-3 fill-mango-400 text-mango-400" />
             {listing.rating > 0 ? listing.rating.toFixed(1) : "New"}
-            <span className="font-normal text-orchard-900/50">({listing.reviewCount})</span>
           </span>
         </div>
 
-        <Link href={`/listings/${listing.id}`} className="mt-2 block">
-          <h3 className="line-clamp-2 font-display text-base font-bold leading-snug text-orchard-900 transition group-hover:text-orchard-700">
+        {/* Title */}
+        <Link href={`/listings/${listing.id}`} className="mt-1.5 block">
+          <h3
+            className={cn(
+              "line-clamp-2 font-display font-bold leading-snug text-orchard-900 transition group-hover:text-orchard-700",
+              compact ? "text-xs sm:text-[13px] min-h-[2.2rem]" : "text-sm sm:text-[15px] min-h-[2.5rem]"
+            )}
+          >
             {listing.title}
           </h3>
         </Link>
 
-        {seller && (
+        {/* Quiet unboxed origin + spec metadata */}
+        <p className="mt-1 truncate text-[11px] text-orchard-900/55">
+          <span>Min {listing.minOrderKg} kg</span>
+          <span aria-hidden="true"> · </span>
+          <span>{listing.district}</span>
+          {listing.giTagged ? (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span className="font-semibold text-orchard-800">GI Tag</span>
+            </>
+          ) : listing.isOrganic ? (
+            <>
+              <span aria-hidden="true"> · </span>
+              <span className="font-semibold text-orchard-800">Organic</span>
+            </>
+          ) : null}
+        </p>
+
+        {!compact && seller && (
           <Link
             href={`/sellers/${seller.id}`}
-            className="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-orchard-700 hover:underline"
+            className="mt-0.5 truncate text-[11px] font-medium text-orchard-700 hover:underline"
           >
-            <span className="truncate">{seller.farmOrBusiness}</span>
-            {seller.verified && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-orchard-600" />}
+            {seller.farmOrBusiness}
+            <span className="text-orchard-900/45">
+              {" "}
+              · {formatNumber(listing.availableQuantityKg)} kg left
+            </span>
           </Link>
         )}
 
@@ -121,54 +185,86 @@ export function ProductCard({
           </p>
         )}
 
-        {/* Stock bar */}
-        <div className="mt-3.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-orchard-900/60">
-              Min order: <strong className="text-orchard-900">{listing.minOrderKg} kg</strong>
-            </span>
-            <span className={cn("font-semibold", soldOut ? "text-red-600" : "text-orchard-700")}>
-              {formatNumber(listing.availableQuantityKg)} kg {t.common.inStock}
-            </span>
-          </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-orchard-100">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all",
-                stockPct < 20 ? "bg-mango-500" : "bg-orchard-600"
-              )}
-              style={{ width: `${stockPct}%` }}
-            />
-          </div>
-        </div>
-
-        {/* Price + Action */}
-        <div className="mt-auto flex items-end justify-between gap-2 pt-4">
-          <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="font-display text-xl font-extrabold text-orchard-900">
+        {/* Bottom Price + Signature ADD / Stepper */}
+        <div
+          className={cn(
+            "mt-auto flex items-center justify-between gap-2",
+            compact ? "pt-2.5" : "pt-3"
+          )}
+        >
+          <div className="min-w-0 leading-tight">
+            <div className="flex items-baseline gap-1.5 tabular-nums">
+              <span
+                className={cn(
+                  "font-display font-extrabold text-orchard-900",
+                  compact ? "text-sm" : "text-base sm:text-[17px]"
+                )}
+              >
                 {formatCurrency(listing.pricePerKg)}
               </span>
-              <span className="text-xs font-medium text-orchard-900/55">/ kg</span>
-              {listing.originalPricePerKg && (
-                <span className="text-xs text-orchard-900/40 line-through">
-                  {formatCurrency(listing.originalPricePerKg)}
-                </span>
-              )}
+              <span className="text-[10px] font-medium text-orchard-900/50">
+                /kg
+              </span>
             </div>
-            <p className="text-[10px] font-medium text-orchard-900/45">
-              Farmer ask · Demo listing
-            </p>
+            {listing.originalPricePerKg &&
+            listing.originalPricePerKg > listing.pricePerKg ? (
+              <span className="text-[10px] text-orchard-900/40 line-through tabular-nums">
+                {formatCurrency(listing.originalPricePerKg)}/kg
+              </span>
+            ) : (
+              <span className="text-[10px] text-orchard-900/45">
+                {listing.grade}
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            disabled={soldOut}
-            onClick={() => addToCart(listing.id, listing.minOrderKg)}
-            className="btn-primary px-3.5 py-2 text-xs"
-          >
-            <ShoppingCart className="h-3.5 w-3.5" />
-            {t.common.addToCart}
-          </button>
+
+          {inCartQty === 0 ? (
+            <button
+              type="button"
+              disabled={soldOut}
+              onClick={handleIncrement}
+              className={cn(
+                "shrink-0 rounded-lg border border-orchard-600 bg-orchard-50 font-extrabold tracking-wide text-orchard-800 transition hover:bg-orchard-700 hover:text-white active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap",
+                compact ? "px-3 py-1.5 text-[11px]" : "px-4 py-2 text-xs"
+              )}
+            >
+              ADD
+            </button>
+          ) : (
+            <div className="inline-flex shrink-0 items-center overflow-hidden rounded-lg bg-orchard-700 text-white shadow-sm">
+              <button
+                type="button"
+                onClick={handleDecrement}
+                aria-label="Decrease quantity"
+                className={cn(
+                  "flex items-center justify-center transition hover:bg-orchard-800 active:scale-90",
+                  compact ? "h-7 w-7" : "h-8 w-8"
+                )}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <span
+                className={cn(
+                  "px-1.5 text-center font-bold tabular-nums whitespace-nowrap",
+                  compact ? "min-w-[34px] text-[10px]" : "min-w-[40px] text-[11px]"
+                )}
+              >
+                {inCartQty}kg
+              </span>
+              <button
+                type="button"
+                onClick={handleIncrement}
+                disabled={inCartQty >= listing.availableQuantityKg}
+                aria-label="Increase quantity"
+                className={cn(
+                  "flex items-center justify-center transition hover:bg-orchard-800 active:scale-90 disabled:opacity-40",
+                  compact ? "h-7 w-7" : "h-8 w-8"
+                )}
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </article>
