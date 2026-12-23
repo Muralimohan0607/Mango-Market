@@ -1,4 +1,4 @@
-# Mango-Market-Advanced
+# Mango-Market
 
 Full-stack **Indian Mango Marketplace, All-India Mandi Rate Dashboard, Crop Care & AI Studio** built with **Next.js 15 (App Router)**, **React 19**, **TypeScript**, and **Tailwind CSS**.
 
