@@ -106,6 +106,7 @@ export function Navbar() {
 
   const drawerLinks = [
     ...navLinks,
+    { href: "/varieties", label: "Varieties Guide", keywords: "varieties guide indian hybrid exotic alphonso bangalora aruna neelkiran pdf", icon: Sprout },
     { href: "/tools", label: "Profit & Box Plans", keywords: "calculator profit ripeness storage subscription weekly box tools", icon: TrendingUp },
     { href: "/wholesale", label: "Wholesale & Samples", keywords: "wholesale bulk quote sample box b2b freight restaurant", icon: Package },
     { href: "/mobile", label: mobileAppLabel, keywords: "mobile app pwa install phone", icon: Smartphone },

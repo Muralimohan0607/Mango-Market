@@ -114,10 +114,29 @@ interface StoreContextValue extends PersistedState {
     gstin?: string;
     bankReference?: string;
     escrowStatus?: Order["escrowStatus"];
-  }) => { ok: boolean; error?: string; orderIds?: string[] };
+  }) => { ok: boolean; error?: string; orderIds?: string[]; createdOrders?: Order[] };
   updateOrderStatus: (orderId: string, status: OrderStatus, note?: string, location?: string) => void;
   cancelOrder: (orderId: string) => void;
   recordOrderRefund: (orderId: string, refundId: string) => void;
+  recordBillDelivery: (
+    orderId: string,
+    patch: Pick<
+      Order,
+      | "billPdfToken"
+      | "billPdfUrl"
+      | "billPhone"
+      | "smsDeliveryStatus"
+      | "smsProvider"
+      | "smsDetail"
+      | "whatsappDeliveryStatus"
+      | "whatsappProvider"
+      | "whatsappDetail"
+      | "billDeliveryMode"
+      | "billSentAt"
+      | "whatsappShareUrl"
+      | "smsShareUrl"
+    >
+  ) => void;
 
   // Listings CRUD
   createListing: (
@@ -795,7 +814,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         variant: "success",
       });
 
-      return { ok: true, orderIds: createdOrders.map((o) => o.id) };
+      return { ok: true, orderIds: createdOrders.map((o) => o.id), createdOrders };
     },
     [state.cart, state.treatmentCart, state.listings, state.sellers, state.user, pushToast]
   );
@@ -946,6 +965,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       });
     },
     [pushToast]
+  );
+
+  const recordBillDelivery = useCallback(
+    (
+      orderId: string,
+      patch: Pick<
+        Order,
+        | "billPdfToken"
+        | "billPdfUrl"
+        | "billPhone"
+        | "smsDeliveryStatus"
+        | "smsProvider"
+        | "smsDetail"
+        | "whatsappDeliveryStatus"
+        | "whatsappProvider"
+        | "whatsappDetail"
+        | "billDeliveryMode"
+        | "billSentAt"
+        | "whatsappShareUrl"
+        | "smsShareUrl"
+      >
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) => (o.id === orderId ? { ...o, ...patch } : o)),
+      }));
+    },
+    []
   );
 
   const createListing = useCallback(
@@ -1368,6 +1415,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateOrderStatus,
       cancelOrder,
       recordOrderRefund,
+      recordBillDelivery,
       createListing,
       updateListing,
       setListingStatus,
@@ -1410,6 +1458,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       updateOrderStatus,
       cancelOrder,
       recordOrderRefund,
+      recordBillDelivery,
       createListing,
       updateListing,
       setListingStatus,

@@ -262,6 +262,19 @@ export interface Order {
   gstin?: string;
   bankReference?: string;
   escrowStatus?: "held" | "released" | "refunded";
+  billPdfToken?: string;
+  billPdfUrl?: string;
+  billPhone?: string;
+  smsDeliveryStatus?: "sent" | "preview_ready" | "failed";
+  smsProvider?: string;
+  smsDetail?: string;
+  whatsappDeliveryStatus?: "sent" | "preview_ready" | "failed";
+  whatsappProvider?: string;
+  whatsappDetail?: string;
+  billDeliveryMode?: "live" | "partial" | "failed" | "preview";
+  billSentAt?: string;
+  whatsappShareUrl?: string;
+  smsShareUrl?: string;
   shippingAddress: string;
   carrierName: string;
   trackingNote: string;
@@ -301,6 +314,16 @@ export interface MarketPriceRecord {
   source: string;
   observedAt: string;
   freshness: "demo_recent" | "demo_stale";
+  region?: "South" | "West" | "North" | "East" | "Central" | "North-East";
+  mandiStatus?: "Open" | "Peak Season" | "Moderate" | "Low Arrivals" | "Off-Season";
+  arrivalTonnes?: number;
+  demandLevel?: "High" | "Steady" | "Soft";
+  apmcCode?: string;
+  tradeType?: "Export Hub" | "Domestic" | "Import Hub" | "Export & Import";
+  exportStatus?: "Active Export" | "APEDA Packhouse" | "Domestic Only" | "Import Gateway";
+  exportDestinations?: string;
+  importFrom?: string;
+  taluk?: string;
 }
 
 export interface PriceAlert {

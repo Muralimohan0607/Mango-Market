@@ -24,6 +24,7 @@ import { useStore } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import type { Order } from "@/lib/types";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { sendOrderBillNotifications } from "@/lib/invoice-client";
 import { cn, formatINR } from "@/lib/utils";
 
 declare global {
@@ -127,6 +128,7 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
 interface GatewayStatus {
   configured: boolean;
   webhookConfigured: boolean;
+  keyFormatInvalid?: boolean;
   mode: "razorpay_live" | "razorpay_sandbox_preview";
   keyId: string | null;
 }
@@ -144,8 +146,16 @@ interface PendingSandboxOrder {
 function CheckoutContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, cart, treatmentCart, treatmentLiquids, listings, placeOrdersFromCart, pushToast } =
-    useStore();
+  const {
+    user,
+    cart,
+    treatmentCart,
+    treatmentLiquids,
+    listings,
+    placeOrdersFromCart,
+    recordBillDelivery,
+    pushToast,
+  } = useStore();
   const { locale, t, formatCurrency } = useI18n();
   const isKn = locale === "kn";
 
@@ -259,7 +269,7 @@ function CheckoutContent() {
     return true;
   }
 
-  function finalizeOrder(meta: {
+  async function finalizeOrder(meta: {
     razorpayOrderId?: string;
     razorpayPaymentId?: string;
     paymentMode?: Order["paymentMode"];
@@ -286,14 +296,64 @@ function CheckoutContent() {
       return;
     }
 
+    // Automatically generate PDF bill & send/prepare SMS + WhatsApp notifications
+    const createdOrders = result.createdOrders ?? [];
+    let liveSentCount = 0;
+    let failedCount = 0;
+    let preparedCount = 0;
+    await Promise.all(
+      createdOrders.map(async (ord) => {
+        try {
+          const delivery = await sendOrderBillNotifications(ord, phone.trim(), ["sms", "whatsapp"]);
+          recordBillDelivery(ord.id, {
+            billPdfToken: delivery.pdfToken,
+            billPdfUrl: delivery.pdfUrl,
+            billPhone: delivery.phone,
+            smsDeliveryStatus: delivery.channels.sms?.status,
+            smsProvider: delivery.channels.sms?.provider,
+            smsDetail: delivery.channels.sms?.detail,
+            whatsappDeliveryStatus: delivery.channels.whatsapp?.status,
+            whatsappProvider: delivery.channels.whatsapp?.provider,
+            whatsappDetail: delivery.channels.whatsapp?.detail,
+            billDeliveryMode: delivery.mode,
+            billSentAt: new Date().toISOString(),
+            whatsappShareUrl: delivery.whatsappShareUrl,
+            smsShareUrl: delivery.smsShareUrl,
+          });
+          if (delivery.mode === "live" || delivery.mode === "partial") {
+            liveSentCount += 1;
+          } else if (delivery.mode === "failed") {
+            failedCount += 1;
+          } else {
+            preparedCount += 1;
+          }
+        } catch {
+          // Order placement succeeded even if messaging endpoint is unavailable
+        }
+      })
+    );
+
+    const billNote =
+      liveSentCount > 0
+        ? `PDF bill automatically sent to ${phone.trim()} via SMS & WhatsApp.`
+        : failedCount > 0
+        ? `Order saved, but auto SMS/WhatsApp rejected the saved API keys — open the order to view details.`
+        : preparedCount > 0
+        ? `PDF bill ready for ${phone.trim()} (add Twilio/WhatsApp keys in Settings > Secrets for auto-delivery).`
+        : "";
+
     pushToast({
       title: meta.razorpayPaymentId
         ? `Payment verified (${meta.razorpayPaymentId})`
         : "Order placed successfully",
-      description:
+      description: [
         effectivePlan === "advance_20"
           ? `20% advance (${formatINR(payableNow)}) recorded. Balance ${formatINR(balanceDue)} due at dispatch.`
           : "Funds are held securely in escrow until delivery is confirmed.",
+        billNote,
+      ]
+        .filter(Boolean)
+        .join(" "),
       variant: "success",
     });
 
@@ -550,6 +610,8 @@ function CheckoutContent() {
           <p className="mt-1 text-sm text-orchard-900/65">
             {gatewayStatus.configured
               ? "Live Razorpay gateway connected — server-verified HMAC-SHA256 signatures enabled."
+              : gatewayStatus.keyFormatInvalid
+              ? "Sandbox Preview active — your saved RAZORPAY_KEY_ID must start with rzp_test_ or rzp_live_ to connect live Razorpay."
               : "Razorpay Sandbox Preview mode — add RAZORPAY_KEY_ID & RAZORPAY_KEY_SECRET in Settings > Secrets for live charges."}
           </p>
         </div>
@@ -621,7 +683,7 @@ function CheckoutContent() {
                   />
                 </div>
                 <div>
-                  <label className="label">Mobile Number (for Razorpay & alerts) *</label>
+                  <label className="label">Mobile Number (auto PDF bill via SMS & WhatsApp) *</label>
                   <input
                     required
                     value={phone}

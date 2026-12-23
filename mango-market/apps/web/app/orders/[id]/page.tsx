@@ -7,16 +7,28 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  Download,
+  FileText,
+  Loader2,
   MapPin,
+  MessageCircle,
   Package,
   Printer,
   RotateCcw,
+  Send,
+  Smartphone,
   Truck,
   X,
   XCircle,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { EmptyState } from "@/components/ui/EmptyState";
+import {
+  downloadOrderPdfBill,
+  extractPhoneFromOrder,
+  isSafeShareUrl,
+  sendOrderBillNotifications,
+} from "@/lib/invoice-client";
 import {
   cn,
   formatDate,
@@ -29,14 +41,29 @@ import type { OrderStatus } from "@/lib/types";
 
 export default function OrderDetailPage() {
   const params = useParams<{ id: string }>();
-  const { orders, disputes, cancelOrder, updateOrderStatus, raiseDispute, recordOrderRefund, pushToast } =
-    useStore();
+  const {
+    user,
+    orders,
+    disputes,
+    cancelOrder,
+    updateOrderStatus,
+    raiseDispute,
+    recordOrderRefund,
+    recordBillDelivery,
+    pushToast,
+  } = useStore();
   const order = orders.find((o) => o.id === params.id);
 
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [reason, setReason] = useState("Quality / damage issue");
   const [description, setDescription] = useState("");
   const [refunding, setRefunding] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [sendingBill, setSendingBill] = useState(false);
+  const [billPhone, setBillPhone] = useState(() =>
+    order ? extractPhoneFromOrder(order) || user.phone : user.phone
+  );
+  const [billNotice, setBillNotice] = useState<string | null>(null);
 
   if (!order) {
     return (
@@ -100,6 +127,77 @@ export default function OrderDetailPage() {
     }
   }
 
+  async function handleDownloadPdf() {
+    if (!order || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await downloadOrderPdfBill(order, billPhone || user.phone);
+      pushToast({ title: `Downloaded Invoice-${order.orderNumber}.pdf`, variant: "success" });
+    } catch (err) {
+      pushToast({
+        title: err instanceof Error ? err.message : "Could not download PDF bill",
+        variant: "error",
+      });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  }
+
+  async function handleSendBill(channels: ("sms" | "whatsapp")[] = ["sms", "whatsapp"]) {
+    if (!order || sendingBill) return;
+    const targetPhone = billPhone.trim() || extractPhoneFromOrder(order) || user.phone;
+    if (!targetPhone) {
+      pushToast({ title: "Enter a mobile number to send the PDF bill", variant: "warning" });
+      return;
+    }
+    setSendingBill(true);
+    setBillNotice(null);
+    try {
+      const delivery = await sendOrderBillNotifications(order, targetPhone, channels);
+      recordBillDelivery(order.id, {
+        billPdfToken: delivery.pdfToken,
+        billPdfUrl: delivery.pdfUrl,
+        billPhone: delivery.phone,
+        smsDeliveryStatus: delivery.channels.sms?.status ?? order.smsDeliveryStatus,
+        smsProvider: delivery.channels.sms?.provider ?? order.smsProvider,
+        smsDetail: delivery.channels.sms?.detail ?? order.smsDetail,
+        whatsappDeliveryStatus: delivery.channels.whatsapp?.status ?? order.whatsappDeliveryStatus,
+        whatsappProvider: delivery.channels.whatsapp?.provider ?? order.whatsappProvider,
+        whatsappDetail: delivery.channels.whatsapp?.detail ?? order.whatsappDetail,
+        billDeliveryMode: delivery.mode,
+        billSentAt: new Date().toISOString(),
+        whatsappShareUrl: delivery.whatsappShareUrl,
+        smsShareUrl: delivery.smsShareUrl,
+      });
+      setBillPhone(delivery.phone);
+      setBillNotice(delivery.notice ?? null);
+      pushToast({
+        title:
+          delivery.mode === "live"
+            ? `PDF bill sent automatically to ${delivery.phone}`
+            : delivery.mode === "partial"
+            ? `Bill sent on one channel to ${delivery.phone}`
+            : delivery.mode === "failed"
+            ? "Auto SMS/WhatsApp delivery failed — check details"
+            : "Add Twilio / WhatsApp keys for automatic delivery",
+        description: delivery.notice,
+        variant:
+          delivery.mode === "live"
+            ? "success"
+            : delivery.mode === "failed"
+            ? "error"
+            : "warning",
+      });
+    } catch (err) {
+      pushToast({
+        title: err instanceof Error ? err.message : "Could not send PDF bill",
+        variant: "error",
+      });
+    } finally {
+      setSendingBill(false);
+    }
+  }
+
   return (
     <div className="container-app py-8 sm:py-10">
       <Link
@@ -153,11 +251,24 @@ export default function OrderDetailPage() {
           )}
           <button
             type="button"
+            disabled={downloadingPdf}
+            onClick={() => void handleDownloadPdf()}
+            className="btn-primary text-xs print:hidden"
+          >
+            {downloadingPdf ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="h-4 w-4" />
+            )}
+            Download PDF Bill
+          </button>
+          <button
+            type="button"
             onClick={() => window.print()}
             className="btn-secondary text-xs print:hidden"
           >
             <Printer className="h-4 w-4" />
-            Print Receipt / Invoice
+            Print Receipt
           </button>
           {order.status === "cancelled" &&
             order.paymentStatus === "refund_initiated" &&
@@ -374,6 +485,190 @@ export default function OrderDetailPage() {
               <p className="mt-1.5 text-xs text-orchard-900/70">
                 <strong className="text-orchard-900">Refund Ref:</strong>{" "}
                 <span className="font-mono">{order.razorpayRefundId}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="card space-y-4 p-6 print:hidden">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-bold text-orchard-900">
+                  <FileText className="h-4 w-4 text-orchard-700" />
+                  PDF Bill · Auto SMS & WhatsApp
+                </h3>
+                <p className="mt-0.5 text-xs text-orchard-900/60">
+                  Automatically sent right after checkout. Retry below anytime.
+                </p>
+              </div>
+              {order.billDeliveryMode && (
+                <span
+                  className={cn(
+                    "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase",
+                    order.billDeliveryMode === "live"
+                      ? "bg-emerald-100 text-emerald-900"
+                      : order.billDeliveryMode === "failed"
+                      ? "bg-red-100 text-red-800"
+                      : "bg-mango-100 text-mango-900"
+                  )}
+                >
+                  {order.billDeliveryMode === "live"
+                    ? "Auto-Sent"
+                    : order.billDeliveryMode === "partial"
+                    ? "Partial"
+                    : order.billDeliveryMode === "failed"
+                    ? "Check Keys"
+                    : "Setup Needed"}
+                </span>
+              )}
+            </div>
+
+            <div>
+              <label className="label text-[11px]">Recipient Mobile Number</label>
+              <div className="flex gap-2">
+                <input
+                  value={billPhone}
+                  onChange={(e) => setBillPhone(e.target.value)}
+                  placeholder="+91 9876543210"
+                  className="input py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={sendingBill}
+                  onClick={() => void handleSendBill(["sms", "whatsapp"])}
+                  className="btn-primary shrink-0 px-3 py-2 text-xs"
+                >
+                  {sendingBill ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Send className="h-3.5 w-3.5" />
+                  )}
+                  Retry Auto-Send
+                </button>
+              </div>
+            </div>
+
+            {(order.smsDeliveryStatus || order.whatsappDeliveryStatus) && (
+              <div className="grid grid-cols-1 gap-2 text-[11px] sm:grid-cols-2">
+                {(() => {
+                  const smsIsConfigNotice =
+                    order.smsDeliveryStatus === "preview_ready" ||
+                    (order.smsDetail ?? "").includes("TWILIO_ACCOUNT_SID must start");
+                  const smsTone =
+                    order.smsDeliveryStatus === "sent"
+                      ? "border-emerald-200 bg-emerald-50/70"
+                      : smsIsConfigNotice
+                      ? "border-mango-200 bg-mango-50/60"
+                      : "border-red-200 bg-red-50/70";
+                  const smsLabel =
+                    order.smsDeliveryStatus === "sent"
+                      ? "Sent"
+                      : smsIsConfigNotice
+                      ? "Setup Needed"
+                      : "Failed";
+                  const smsCopy = smsIsConfigNotice
+                    ? "Connect your Twilio Account SID, Auth Token & sender number in Settings > Secrets for auto SMS."
+                    : order.smsDetail;
+                  return (
+                    <div className={cn("rounded-xl border p-3", smsTone)}>
+                      <p className="font-bold text-orchard-900">SMS · {smsLabel}</p>
+                      {order.smsProvider && (
+                        <p className="mt-0.5 text-[10px] font-semibold text-orchard-900/55">
+                          {order.smsProvider}
+                        </p>
+                      )}
+                      {smsCopy && (
+                        <p className="mt-1 leading-snug text-orchard-900/80">{smsCopy}</p>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {(() => {
+                  const waIsConfigNotice =
+                    order.whatsappDeliveryStatus === "preview_ready" ||
+                    (order.whatsappDetail ?? "").includes("WHATSAPP_PHONE_NUMBER_ID must be");
+                  const waTone =
+                    order.whatsappDeliveryStatus === "sent"
+                      ? "border-emerald-200 bg-emerald-50/70"
+                      : waIsConfigNotice
+                      ? "border-mango-200 bg-mango-50/60"
+                      : "border-red-200 bg-red-50/70";
+                  const waLabel =
+                    order.whatsappDeliveryStatus === "sent"
+                      ? "Sent"
+                      : waIsConfigNotice
+                      ? "Setup Needed"
+                      : "Failed";
+                  const waCopy = waIsConfigNotice
+                    ? "Connect your Meta WhatsApp Phone Number ID & token (or Twilio WhatsApp) in Settings > Secrets."
+                    : order.whatsappDetail;
+                  return (
+                    <div className={cn("rounded-xl border p-3", waTone)}>
+                      <p className="font-bold text-orchard-900">WhatsApp · {waLabel}</p>
+                      {order.whatsappProvider && (
+                        <p className="mt-0.5 text-[10px] font-semibold text-orchard-900/55">
+                          {order.whatsappProvider}
+                        </p>
+                      )}
+                      {waCopy && (
+                        <p className="mt-1 leading-snug text-orchard-900/80">{waCopy}</p>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            )}
+
+            {order.billDeliveryMode === "live" ? (
+              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-900">
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                Automatically sent to {order.billPhone || billPhone}.
+              </div>
+            ) : (
+              (isSafeShareUrl(order.whatsappShareUrl, "whatsapp") ||
+                isSafeShareUrl(order.smsShareUrl, "sms")) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {isSafeShareUrl(order.whatsappShareUrl, "whatsapp") && (
+                    <a
+                      href={order.whatsappShareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Fallback: WhatsApp
+                    </a>
+                  )}
+                  {isSafeShareUrl(order.smsShareUrl, "sms") && (
+                    <a
+                      href={order.smsShareUrl}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-orchard-300 bg-white px-3 py-2 text-xs font-bold text-orchard-900 transition hover:bg-orchard-50"
+                    >
+                      <Smartphone className="h-3.5 w-3.5" />
+                      Fallback: SMS
+                    </a>
+                  )}
+                </div>
+              )
+            )}
+
+            {billNotice && (
+              <p
+                className={cn(
+                  "rounded-lg p-2.5 text-[11px] leading-relaxed",
+                  order.billDeliveryMode === "failed"
+                    ? "bg-red-50 text-red-800"
+                    : order.billDeliveryMode === "live"
+                    ? "bg-emerald-50 text-emerald-900"
+                    : "bg-mango-50 text-mango-900"
+                )}
+              >
+                {billNotice}
+              </p>
+            )}
+            {order.billSentAt && (
+              <p className="text-[11px] text-orchard-900/50">
+                Last attempt: {formatDateTime(order.billSentAt)}
               </p>
             )}
           </div>

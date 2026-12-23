@@ -102,25 +102,30 @@ export function FarmerMandiTrends({
   const factor = unit === "kg" ? 1 / 100 : 1;
   const unitLabel = unit === "kg" ? "₹/kg" : "₹/qtl";
 
-  const divergingData = useMemo(
-    () =>
-      [...rows]
-        .sort((a, b) => b.deltaPct - a.deltaPct)
-        .map((r) => ({
-          name: `${r.variety} (${r.market.split(" ")[0]})`,
-          fullMarket: r.market,
-          variety: r.variety,
-          value:
-            chartMode === "pct"
-              ? Number(r.deltaPct.toFixed(1))
-              : Number((r.deltaQuintal * factor).toFixed(1)),
-          deltaPct: Number(r.deltaPct.toFixed(1)),
-          deltaAmount: Number((r.deltaQuintal * factor).toFixed(1)),
-          modal: Math.round(r.modalPricePerQuintal * factor),
-          isUp: r.deltaQuintal >= 0,
-        })),
-    [rows, chartMode, factor]
-  );
+  const divergingData = useMemo(() => {
+    const sorted = [...rows].sort((a, b) => b.deltaPct - a.deltaPct);
+    const maxTotal = compact ? 8 : 14;
+    const sampled =
+      sorted.length > maxTotal
+        ? [
+            ...sorted.slice(0, Math.ceil(maxTotal / 2)),
+            ...sorted.slice(-Math.floor(maxTotal / 2)),
+          ]
+        : sorted;
+    return sampled.map((r) => ({
+      name: `${r.variety} (${r.market.split(" ")[0]})`,
+      fullMarket: r.market,
+      variety: r.variety,
+      value:
+        chartMode === "pct"
+          ? Number(r.deltaPct.toFixed(1))
+          : Number((r.deltaQuintal * factor).toFixed(1)),
+      deltaPct: Number(r.deltaPct.toFixed(1)),
+      deltaAmount: Number((r.deltaQuintal * factor).toFixed(1)),
+      modal: Math.round(r.modalPricePerQuintal * factor),
+      isUp: r.deltaQuintal >= 0,
+    }));
+  }, [rows, chartMode, factor, compact]);
 
   // Farmer listing ask vs mandi modal benchmark (strictly labelled separate)
   const askVsMandi = useMemo(() => {

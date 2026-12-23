@@ -12,6 +12,7 @@ import {
   Plus,
   Sprout,
   Trash2,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -112,6 +113,13 @@ export default function FarmerDashboardPage() {
       subtitle="Publish fresh harvests, adjust stock live, and negotiate bulk buyer bids."
       actions={
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/market-prices"
+            className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"
+          >
+            <TrendingUp className="h-4 w-4 text-mango-300" />
+            All-State Mandi Rates
+          </Link>
           <Link
             href="/tools"
             className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 text-xs font-bold text-white transition hover:bg-white/20"

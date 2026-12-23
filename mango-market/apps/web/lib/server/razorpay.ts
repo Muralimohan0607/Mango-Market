@@ -17,17 +17,30 @@ export interface RazorpayConfig {
   keySecret: string;
   webhookSecret: string;
   configured: boolean;
+  keyFormatInvalid: boolean;
+  keyMode: "test" | "live" | null;
 }
+
+const RAZORPAY_KEY_ID_RE = /^rzp_(test|live)_[A-Za-z0-9]+$/;
 
 export function getRazorpayConfig(): RazorpayConfig {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim() ?? "";
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() ?? "";
   const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET?.trim() ?? "";
+
+  const hasAnyKey = keyId.length > 0 || keySecret.length > 0;
+  const match = RAZORPAY_KEY_ID_RE.exec(keyId);
+  const keyIdValid = Boolean(match);
+  const keySecretValid = keySecret.length >= 8 && !/\s/.test(keySecret);
+  const configured = keyIdValid && keySecretValid;
+
   return {
-    keyId,
-    keySecret,
+    keyId: configured ? keyId : "",
+    keySecret: configured ? keySecret : "",
     webhookSecret,
-    configured: keyId.length > 0 && keySecret.length > 0,
+    configured,
+    keyFormatInvalid: hasAnyKey && !configured,
+    keyMode: match ? (match[1] as "test" | "live") : null,
   };
 }
 

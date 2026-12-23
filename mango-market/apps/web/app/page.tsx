@@ -13,12 +13,11 @@ import {
   Sprout,
   Star,
   Store,
-  TrendingDown,
-  TrendingUp,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useI18n } from "@/lib/i18n";
 import { useQuickCommerce } from "@/lib/quick-commerce";
+import { HomeMandiDashboard } from "@/components/market/HomeMandiDashboard";
 import { ProductCard } from "@/components/marketplace/ProductCard";
 import { MangoAmbientLayer, MangoSwingingCluster } from "@/components/theme/MangoMotion";
 import { cn, formatINR } from "@/lib/utils";
@@ -31,6 +30,12 @@ const VARIETY_TILES = [
   { id: "Dashehari", label: "Dashehari", image: "/images/dashehari.jpg" },
   { id: "Langra", label: "Langra", image: "/images/langra.jpg" },
   { id: "Totapuri", label: "Totapuri", image: "/images/totapuri.jpg" },
+  { id: "Himsagar", label: "Himsagar", image: "/images/himsagar.jpg" },
+  { id: "Neelum", label: "Neelum", image: "/images/neelum.jpg" },
+  { id: "Chausa", label: "Chausa", image: "/images/chausa.jpg" },
+  { id: "Amrapali", label: "Amrapali", image: "/images/amrapali.jpg" },
+  { id: "Malika", label: "Malika", image: "/images/malika.jpg" },
+  { id: "Suvernarekha", label: "Suvernarekha", image: "/images/suvernarekha.jpg" },
 ];
 
 type QuickFilter = "all" | "organic" | "gi" | "export" | "value";
@@ -159,12 +164,20 @@ export default function HomePage() {
           <h2 className="font-display text-lg font-extrabold text-orchard-900 sm:text-xl">
             Shop by Variety
           </h2>
-          <Link
-            href="/compare"
-            className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
-          >
-            Compare prices →
-          </Link>
+          <div className="flex items-center gap-3 whitespace-nowrap">
+            <Link
+              href="/varieties"
+              className="text-xs font-bold text-mango-800 hover:underline"
+            >
+              Varieties Guide (17+6+Exotic) →
+            </Link>
+            <Link
+              href="/compare"
+              className="hidden text-xs font-bold text-orchard-700 hover:underline sm:inline"
+            >
+              Compare prices →
+            </Link>
+          </div>
         </div>
 
         <div className="mt-3.5 flex gap-3 overflow-x-auto pb-2">
@@ -227,6 +240,9 @@ export default function HomePage() {
           </span>
         </Link>
       </section>
+
+      {/* Dedicated Standalone Mandi Rate Dashboard */}
+      <HomeMandiDashboard records={marketPrices} />
 
       {/* Section 3: High-Density Quick-Order Product Grid */}
       <section className="container-app py-6">
@@ -296,115 +312,59 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Section 4: Mandi Benchmark + Verified Orchards & Role Shortcuts */}
+      {/* Section 4: Verified Orchards & Role Shortcuts */}
       <section className="container-app pb-10">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* Demo Mandi Prices Table */}
-          <div className="overflow-hidden rounded-2xl border border-orchard-100 bg-white lg:col-span-6">
-            <div className="flex items-center justify-between border-b border-orchard-100 px-5 py-3.5">
-              <div>
-                <h2 className="font-display text-base font-extrabold text-orchard-900">
-                  Mandi Price Board
-                </h2>
-                <p className="text-[11px] text-orchard-900/55">
-                  Demo sample observations · Kept separate from asking prices
-                </p>
-              </div>
+        <div className="grid grid-cols-1 gap-5 rounded-2xl border border-orchard-100 bg-white p-5 sm:p-6 lg:grid-cols-12 lg:items-center">
+          <div className="lg:col-span-7">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-base font-extrabold text-orchard-900">
+                Verified Orchards &amp; Hubs
+              </h2>
               <Link
-                href="/market-prices"
+                href="/sellers"
                 className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
               >
-                Full board →
+                All growers →
               </Link>
             </div>
-            <div className="divide-y divide-orchard-50">
-              {marketPrices.slice(0, 5).map((mp) => {
-                const diff = Math.round(
-                  (mp.modalPricePerQuintal - mp.previousModalPerQuintal) / 100
-                );
-                const up = diff >= 0;
-                return (
-                  <div
-                    key={mp.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-bold text-orchard-900">
-                        {mp.variety}
-                      </p>
-                      <p className="truncate text-[11px] text-orchard-900/55">
-                        {mp.market} · {mp.state}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3 text-right tabular-nums">
-                      <span className="font-display text-sm font-extrabold text-orchard-900">
-                        {formatINR(Math.round(mp.modalPricePerQuintal / 100))}/kg
-                      </span>
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-0.5 text-[11px] font-bold",
-                          up ? "text-orchard-700" : "text-red-600"
-                        )}
-                      >
-                        {up ? (
-                          <TrendingUp className="h-3 w-3" />
-                        ) : (
-                          <TrendingDown className="h-3 w-3" />
-                        )}
-                        {up ? `+₹${diff}` : `-₹${Math.abs(diff)}`}
-                      </span>
-                    </div>
+            <div className="mt-3 divide-y divide-orchard-50">
+              {topSellers.map((seller) => (
+                <Link
+                  key={seller.id}
+                  href={`/sellers/${seller.id}`}
+                  className="flex items-center gap-3 py-2.5 transition hover:bg-orchard-50/50"
+                >
+                  <img
+                    src={seller.image}
+                    alt={seller.farmOrBusiness}
+                    referrerPolicy="no-referrer"
+                    className="h-11 w-11 shrink-0 rounded-xl object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-bold text-orchard-900">
+                      {seller.farmOrBusiness}
+                    </p>
+                    <p className="truncate text-[11px] text-orchard-900/55">
+                      {seller.regionLabel} · {seller.specialties.join(", ")}
+                    </p>
                   </div>
-                );
-              })}
+                  <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-orchard-900 tabular-nums">
+                    <Star className="h-3.5 w-3.5 fill-mango-400 text-mango-400" />
+                    {seller.rating}
+                  </span>
+                </Link>
+              ))}
             </div>
           </div>
 
-          {/* Verified Growers + Workspace Quick Links */}
-          <div className="flex flex-col justify-between gap-4 rounded-2xl border border-orchard-100 bg-white p-5 lg:col-span-6">
-            <div>
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-extrabold text-orchard-900">
-                  Verified Orchards & Hubs
-                </h2>
-                <Link
-                  href="/sellers"
-                  className="text-xs font-bold text-orchard-700 hover:underline whitespace-nowrap"
-                >
-                  All growers →
-                </Link>
-              </div>
-              <div className="mt-3 divide-y divide-orchard-50">
-                {topSellers.map((seller) => (
-                  <Link
-                    key={seller.id}
-                    href={`/sellers/${seller.id}`}
-                    className="flex items-center gap-3 py-2.5 transition hover:bg-orchard-50/50"
-                  >
-                    <img
-                      src={seller.image}
-                      alt={seller.farmOrBusiness}
-                      referrerPolicy="no-referrer"
-                      className="h-11 w-11 shrink-0 rounded-xl object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-bold text-orchard-900">
-                        {seller.farmOrBusiness}
-                      </p>
-                      <p className="truncate text-[11px] text-orchard-900/55">
-                        {seller.regionLabel} · {seller.specialties.join(", ")}
-                      </p>
-                    </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-orchard-900 tabular-nums">
-                      <Star className="h-3.5 w-3.5 fill-mango-400 text-mango-400" />
-                      {seller.rating}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 border-t border-orchard-100 pt-4 sm:grid-cols-4">
+          <div className="border-t border-orchard-100 pt-4 lg:col-span-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
+            <h3 className="font-display text-sm font-extrabold text-orchard-900">
+              Workspace Dashboards
+            </h3>
+            <p className="mt-0.5 text-[11px] text-orchard-900/55">
+              Jump straight to your role tools or mandi alerts.
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
               {[
                 { label: "Buyer", href: "/dashboard/buyer", icon: ShoppingBag },
                 { label: "Farmer", href: "/dashboard/farmer", icon: Sprout },
@@ -416,9 +376,9 @@ export default function HomePage() {
                   <Link
                     key={ws.label}
                     href={ws.href}
-                    className="flex items-center justify-center gap-1.5 rounded-xl border border-orchard-100 bg-orchard-50/60 py-2.5 text-xs font-bold text-orchard-900 transition hover:border-orchard-300 hover:bg-orchard-100"
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-orchard-100 bg-orchard-50/60 py-3 text-xs font-bold text-orchard-900 transition hover:border-orchard-300 hover:bg-orchard-100"
                   >
-                    <Icon className="h-3.5 w-3.5 text-orchard-700" />
+                    <Icon className="h-4 w-4 text-orchard-700" />
                     {ws.label}
                   </Link>
                 );
